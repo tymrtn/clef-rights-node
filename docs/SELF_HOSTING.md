@@ -115,7 +115,7 @@ Migration `0015_permission_administration` refuses to downgrade after any review
 
 ### Exercise a PostgreSQL restore
 
-Migration `0017_receipt_privacy` refuses downgrade once privacy settings, receipt disclosures or erasure requests exist: earlier releases cannot preserve their consent, retention and deletion history. Migration `0018_sandbox_tour` likewise preserves prepared walkthroughs and active preparation leases; `0019_catalog_federation` preserves catalog publication consent, and `0020_catalog_review_basis` preserves import review bindings. The current head is `0020_catalog_review_basis`; update catalog API clients to send the preview digest and refresh older pending imports. Use a compatible forward fix or an isolated restore of a matching database/release pair.
+Migration `0017_receipt_privacy` refuses downgrade once privacy settings, receipt disclosures or erasure requests exist: earlier releases cannot preserve their consent, retention and deletion history. Migration `0018_sandbox_tour` likewise preserves prepared walkthroughs and active preparation leases; `0019_catalog_federation` preserves catalog publication consent, `0020_catalog_review_basis` preserves import review bindings, `0021_federated_requests` preserves federated requests, and `0022_artist_consent` preserves artist access, consent versions and request answers. The current head is `0022_artist_consent`; update catalog API clients to send the preview digest and refresh older pending imports. Use a compatible forward fix or an isolated restore of a matching database/release pair.
 
 ### Connected catalogs
 

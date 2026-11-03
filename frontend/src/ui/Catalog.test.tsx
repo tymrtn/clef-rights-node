@@ -35,6 +35,14 @@ describe("catalog assignment through the rendered controls", () => {
   });
 });
 
+describe("artist access from the managed client list", () => {
+  it.each([[2, "owner"], [2, "rights_manager"], [0, "member"]] as const)("shows %i artist access controls to the %s role", async (expected, role) => {
+    vi.stubGlobal("fetch", vi.fn(async url => ok(String(url).endsWith("/clients") ? { clients } : String(url).endsWith("/assets") ? { assets: [] } : { imports: [] })));
+    await act(async () => { view = create(<Catalog session={session} organization={{ ...organization, role }} />); });
+    expect(view!.root.findAllByType("button").filter(item => item.children.includes("Artist access"))).toHaveLength(expected);
+  });
+});
+
 const staged = (id: string, digest = id.repeat(64).slice(0,64)) => ({
   id, filename:`${id}.csv`, fileSha256:'f'.repeat(64), previewDigest:digest, status:'preview', rows:[],
   summary:{ total:1, unresolved:0, importable:1, skipped:0, counts:{ready:1} },

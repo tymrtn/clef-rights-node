@@ -8,6 +8,7 @@ This file is the canonical public-claim boundary for the current release. A capa
 - Separate composition, master, lyrics, performance, voice, and likeness authority declarations.
 - AI policy dimensions for training, fine-tuning, licensed grounding, embeddings, stems, transformations, lyrics, synthetic voice, duration, retention, model environment, attribution, watermarking, similarity review, and deletion attestations.
 - Evidence review before authority becomes requester-discoverable.
+- Artist participation: a label invites the person behind a managed client; that person sees only the client's works, terms and requests, records allow, ask or refuse for each AI use as a signed, versioned statement, and answers individual requests for uses marked ask. Where the label marks the client's choices as binding, the node refuses requests and policy publications that exceed them and holds a grant for an ask use until the artist approves that request.
 - Explicit administrator consent before catalog fields enter public federation search; pinned signatures and live searches across up to eight configured peers, with withdrawal, stale-policy suppression and partial-failure reporting.
 - Signed permission requests between configured nodes: the requester's node signs the request, the source node decides it under its own policy and reviewers, and its answer carries receipts that the requester's node verifies against the source's pinned key. Replays return the original record; unpinned or forged signatures are refused.
 - Account-free reading of published terms (`/v1/public/catalog/publications/{id}`) and a signed node descriptor (`/.well-known/clef-node`).
@@ -26,6 +27,7 @@ This file is the canonical public-claim boundary for the current release. A capa
 - Certification, endorsement, conformance, or approval by The MLC, DDEX, a PRO/CMO, label, publisher, platform, or coalition.
 - Open federation: nodes exchange requests only with peers their operators configured and pinned. There is no peer discovery, worldwide index, cross-node negotiation or payment.
 - Machine enforcement of published terms. Terms are published for anyone to read; nothing makes a crawler or model operator read or follow them.
+- Artist consent beyond one managed client per work. Co-writers, featured artists and per-work exceptions are not modeled, and artist choices cover the ten AI uses only. A stricter choice flags existing grants and lists policies to republish; it changes neither on its own.
 - A signed receipt for a local rejection. Grants and lifecycle changes are receipted; a rejection is recorded in the audit log, and a cross-node requester receives it as a signed status statement.
 - A Clef-hosted production service or production support commitment.
 
@@ -36,6 +38,7 @@ This file is the canonical public-claim boundary for the current release. A capa
 - A permission receipt proves what this node recorded and signed; it does not bind an unrepresented party.
 - A publication report is submitted evidence, not proof of what a third-party platform displayed.
 - Payment and payout records describe external evidence; Clef does not move money.
+- An artist's recorded consent limits only this node's own grants, and only where the label marked it binding.
 
 ## Prohibited extrapolations
 
@@ -54,6 +57,18 @@ Previous capability sentence: “MLC catalog and ownership-evidence reads when a
 Revised capability sentence: “Authorized lookups from The MLC for musical-work metadata, reported publishing claims in a U.S. administrative context, and DSP-supplied recording references. Results remain observed evidence; master ownership, controlled shares and territorial mandates come from the relevant rightsholders.”
 
 This narrows the implied scope of “ownership-evidence reads”: publishing information and recording references have different sources and territorial meaning. The central claim about label/publisher administration is preserved. Technical capability identifiers remain stable for existing integrations.
+
+## Artist consent claim ledger, 2026-11-03
+
+- Central claim: an artist a label invites records their own answer for each AI use, and where the label makes those answers binding, this node cannot publish, approve or sign a grant that exceeds them.
+- Strongest evidence: `backend/tests/test_artist_consent.py` (refusal blocks requests and over-permissive policies, an unanswered or "ask" use holds even an automatically allowed grant until the artist approves, a decline blocks approval, advisory choices block nothing, a stricter choice flags existing grants, versions are signed and ordered, revoked access loses the view, sandbox guests can invite only synthetic addresses, invited artists sign in on operator-only nodes). The gate sits in the policy check that request creation, human decisions and receipt signing all run.
+- Scope and limits: one managed client per work; the ten AI uses; this node's grants only. The label decides whether a client's choices bind.
+- Falsifier: a grant is signed for a use the artist refused, or for an "ask" use the artist did not approve, on a client the label marked binding; an artist sees a work or request of another client; a consent statement fails verification against this node's key.
+- Why it matters: licensed music AI deals turn on per-artist opt-in. This makes the artist's answer a record the node enforces, and the artist keeps the signed copy.
+
+Previous capability sentence: none. The node recorded artist names and preferences only as fields label staff typed into policies.
+
+Revised capability sentence: "Artist participation: a label invites the person behind a managed client... holds a grant for an ask use until the artist approves that request." This is a new claim; it narrows nothing.
 
 ## Federation claim ledger, 2026-11-01
 

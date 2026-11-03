@@ -118,6 +118,10 @@ Commit requires a separate confirmation. Imported assets and client-assignment e
 
 Every imported asset is labeled `catalog_metadata` with `authorityStatus: unverified`. Importing a label schedule, a result from The MLC, or a distributor export does not publish a policy, create an authority claim, or authorize a license. CSV intake is working; CWR intake is not part of the production `/v1` workflow yet.
 
+Then invite the artist behind each client you want to involve. In **Catalog**, **Invite artist** emails a sign-in link to the client's contact address. The artist sees only that client's works, the current terms for each AI use, and the requests made for those works. For each of the ten AI uses they choose allow, ask me each time, or refuse, and each set of choices is a signed statement they can keep.
+
+The invitation also says whether those choices bind the label. When they do, this node will not publish a policy that allows a refused use or makes an "ask" use automatic, refuses new requests for a refused use, and holds a grant for an "ask" use until the artist approves that request. A stricter choice made later flags the existing grants it affects for the label to review; it never revokes them on its own. When the label marks a client's choices as guidance, the artist uses the same screen and nothing is blocked. Invited artists can sign in even when `AUTH_SIGNUP_MODE=operator_only`.
+
 ### 4. Publish one work policy
 
 Open **Policies** and select an imported catalog asset; Clef fills its title, artist, and durable work key. You may instead use the configured lookup from The MLC or enter a registry-backed namespace such as `mlc:123456789`, `iswc:T1234567890`, or `isrc:USABC2600001`. Manual `internal:` keys remain possible through the policy API, but they should be treated as provisional identifiers and replaced before external exchange.

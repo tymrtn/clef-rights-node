@@ -25,12 +25,16 @@ class MagicLinkService:
             raise ValueError("Valid email required")
         return email
 
-    def create_and_send_link(self, email: str) -> str:
+    def create_link(self, email: str) -> str:
         email = self._email(email)
         exp = datetime.datetime.utcnow() + datetime.timedelta(minutes=self.link_exp_minutes)
         # JWT dates have second precision; the nonce keeps simultaneous links distinct.
         token = jwt.encode({"email": email, "exp": exp, "jti": secrets.token_urlsafe(24)}, self.secret, algorithm="HS256")
-        link = f"{self.base_url}/login?token={token}"
+        return f"{self.base_url}/login?token={token}"
+
+    def create_and_send_link(self, email: str) -> str:
+        email = self._email(email)
+        link = self.create_link(email)
         if self.notification_provider.enabled:
             self.notification_provider.send(
                 to_emails=[email],

@@ -2,6 +2,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { RightsNodeApp } from "./RightsNodeApp";
+import { AI_USAGE_KEYS } from "./RequestScope";
 const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
 
 vi.mock("./SandboxTour", () => ({ SandboxTour: ({ onConsole, onSetup, onSignOut }: any) => <div>
@@ -27,6 +28,7 @@ function configure() {
   let sessionReads = 0;
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url === `${API_BASE}/v1/node/info`) return ok({ deploymentMode: "public_sandbox", sandboxGuestAccess: true, softwareLicense: "AGPL-3.0-only" });
+    if (url === `${API_BASE}/v1/artist/access`) return ok({ access: [] });
     if (url === `${API_BASE}/v1/session`) {
       sessionReads++;
       if (sessionReads === 1) return ok({ ...context, organizations: [] });
@@ -62,4 +64,40 @@ it("does not restore organization data after sign-out while navigation is pendin
   await act(async () => pending[0].resolve(ok(context)));
   expect(JSON.stringify(view.toJSON())).toContain("Explore the example catalog");
   expect(view.root.findAllByType("select")).toHaveLength(0);
+});
+
+const artistUser = { id: "artist", email: "mara@example.test", displayName: "mara", nodeRole: "artist" };
+const sharedWorks = [{ accessId: "access-1", orgId: "label-org", orgName: "Example Records", clientId: "client-1", clientName: "Mara Vale (fictional)", consentRequired: true }];
+function serveArtist(sessionContext: unknown, access: unknown[]) {
+  const choices = Object.fromEntries(AI_USAGE_KEYS.map(key => [key, "ask"]));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url === `${API_BASE}/v1/node/info`) return ok({ deploymentMode: "adopter_staging", sandboxGuestAccess: false, softwareLicense: "AGPL-3.0-only" });
+    if (url === `${API_BASE}/v1/session`) return ok(sessionContext);
+    if (url === `${API_BASE}/v1/artist/access`) return ok({ access });
+    if (url === `${API_BASE}/v1/artist/clients/client-1`) return ok({
+      client: { id: "client-1", name: "Mara Vale (fictional)", orgId: "label-org", orgName: "Example Records" },
+      consent: { required: true, version: 0, choices, note: null, recordedAt: null, statement: null }, works: [], requests: [] });
+    return ok({ clients: [], assets: [], imports: [] });
+  }));
+}
+const invitation = "Example Records invited you to see your works and say what you agree to for each AI use.";
+
+it("shows an invited artist with no organization their works instead of organization setup", async () => {
+  serveArtist({ user: artistUser, organizations: [] }, sharedWorks); await mount();
+  expect(JSON.stringify(view.toJSON())).toContain(invitation);
+  expect(JSON.stringify(view.toJSON())).not.toContain("Name the organization");
+});
+
+it("still asks a person with no organization and no shared works to set one up", async () => {
+  serveArtist({ user: artistUser, organizations: [] }, []); await mount();
+  expect(JSON.stringify(view.toJSON())).toContain("Name the organization");
+});
+
+it("adds a Your works tab for an organization member who is also an invited artist", async () => {
+  serveArtist({ user: { ...artistUser, nodeRole: "member" },
+    organizations: [{ id: "label-org", slug: "label", name: "Example Records", role: "owner", profile: { organizationType: "label" } }] }, sharedWorks);
+  await mount();
+  expect(JSON.stringify(view.toJSON())).not.toContain(invitation);
+  await click("Your works");
+  expect(JSON.stringify(view.toJSON())).toContain(invitation);
 });

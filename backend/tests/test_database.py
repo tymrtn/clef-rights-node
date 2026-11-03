@@ -16,7 +16,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 def test_database_revision_check_fails_closed_until_migration_head_is_recorded():
     engine = create_engine("sqlite:///:memory:")
     expected = expected_alembic_heads(BACKEND_ROOT)
-    assert expected == frozenset({"0021_federated_requests"})
+    assert expected == frozenset({"0022_artist_consent"})
 
     unversioned = database_revision_state(engine, backend_root=BACKEND_ROOT)
     assert unversioned.current is False
@@ -93,6 +93,10 @@ def test_privacy_migration_preserves_existing_receipt_bytes(tmp_path, monkeypatc
     ('rn_federated_outbound_requests', {'id':'fixture-outbound-0001', 'requester_org_id':'fixture-org', 'peer_id':'peer',
        'peer_node_id':'urn:peer', 'peer_origin':'https://peer.example.test', 'publication_id':'fixture-publication',
        'request_statement':'{}', 'status':'pending', 'created_at':'2026-11-01'}),
+    ('rn_artist_access', {'id':'fixture-access', 'org_id':'fixture-org', 'client_id':'fixture-client',
+       'user_id':'fixture-user', 'granted_by_user_id':'fixture-user', 'granted_at':'2026-11-03'}),
+    ('rn_artist_consents', {'id':'fixture-consent', 'org_id':'fixture-org', 'client_id':'fixture-client', 'version':1,
+       'choices':'{}', 'recorded_by_user_id':'fixture-user', 'statement':'{}', 'created_at':'2026-11-03'}),
 ])
 def test_downgrades_preserve_existing_privacy_and_tour_records(tmp_path, monkeypatch, table, values):
     from alembic import command
@@ -109,6 +113,8 @@ def test_downgrades_preserve_existing_privacy_and_tour_records(tmp_path, monkeyp
         'rn_catalog_import_rows': ('0020_catalog_review_basis', '0019_catalog_federation'),
         'rn_federated_inbound_requests': ('0021_federated_requests', '0020_catalog_review_basis'),
         'rn_federated_outbound_requests': ('0021_federated_requests', '0020_catalog_review_basis'),
+        'rn_artist_access': ('0022_artist_consent', '0021_federated_requests'),
+        'rn_artist_consents': ('0022_artist_consent', '0021_federated_requests'),
     }.get(table, ('0017_receipt_privacy', '0016_service_heartbeats'))
     command.upgrade(config, revision)
     engine = create_engine(url)

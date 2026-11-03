@@ -86,7 +86,7 @@ A valid signature establishes the source of the statement. The organization and 
 
 ## Configuration
 
-Federation is disabled by default. Apply `alembic upgrade head` (currently `0021_federated_requests`; publication consent was introduced in `0019_catalog_federation`), use a persistent signing key, and configure:
+Federation is disabled by default. Apply `alembic upgrade head` (currently `0022_artist_consent`; publication consent was introduced in `0019_catalog_federation`), use a persistent signing key, and configure:
 
 ```dotenv
 FEDERATION_ENABLED=true

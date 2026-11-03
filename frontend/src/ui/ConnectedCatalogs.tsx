@@ -47,7 +47,7 @@ const labels: Record<string, string> = {
   limits: "Duration and retention", safeguards: "Required safeguards", published: "Published",
   needs_review: "Changed · review before sharing", withdrawn: "Withdrawn",
 };
-const label = (value: string) => labels[value] || value.replace(/_/g, " ");
+export const label = (value: string) => labels[value] || value.replace(/_/g, " ");
 const requestStatusText: Record<string, string> = {
   pending: "Waiting for the source's decision", approved: "Approved by the source, signed receipt received",
   rejected: "Declined by the source", unconfirmed: "Not confirmed — refresh to retry", sending: "Not confirmed — refresh to retry",

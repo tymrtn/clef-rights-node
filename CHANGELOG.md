@@ -4,6 +4,9 @@ This project follows semantic versioning after its first tagged alpha. Until `1.
 
 ## Unreleased
 
+- Labels can invite the artist behind a managed client. The artist signs in to a view of that client's works, terms and requests, records allow, ask or refuse for each AI use as a signed statement, and answers requests for uses they asked about. When the label marks a client's choices as binding, the node refuses requests and policies that exceed them and holds "ask" grants for the artist's approval. Migration `0022_artist_consent` adds four tables and refuses downgrade once any of them holds a record.
+- On operator-only nodes, invited artists can now request and use sign-in links.
+
 - The two-node proofs expect a receipt signed by the peer that answered the search, under the requester node's own name for it. They had assumed the local preview's peer name, so the hosted proof failed against nodes whose operators chose other names.
 - Connected-catalog search no longer tells visitors who cannot publish, such as public sandbox guests, to use publication controls, and the fictional-catalog note says "independent nodes" since the reference nodes are hosted.
 
