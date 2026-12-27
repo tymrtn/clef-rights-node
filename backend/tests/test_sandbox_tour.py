@@ -31,6 +31,14 @@ def prepared(headers):
     return response.json()
 
 
+def artist_approval(headers, side, permission_id=None):
+    root = f"/v1/artist/clients/{side['artistClientId']}"
+    target = permission_id or side["permissionId"]
+    result = client.post(f"{root}/permission-requests/{target}/decision", headers=headers, json={"decision": "approved"})
+    assert result.status_code == 201, result.text
+    return result.json()["statement"]["payload"]
+
+
 def approval():
     return {"decision": "approved", "note": "Fictional approval for the declared instrumental study",
         "obligations": {"attribution": {"required": True,
@@ -66,6 +74,16 @@ def test_tour_has_two_separate_pending_rights_and_real_signed_receipts(guest):
         assets = client.get(f"/v1/organizations/{side['orgId']}/catalog/assets", headers=guest).json()["assets"]
         assert len(assets) == 1 and assets[0]["sourceReference"].startswith("urn:clef:synthetic:")
         assert assets[0]["client"]["name"] == tour["artist"]
+        if side["role"] == "label":
+            assert side["artistConsent"]["required"] and side["artistConsent"]["version"] == 0
+            assert side["artistRequest"]["needsMyDecision"]
+            blocked = client.post(f"/v1/permission-requests/{side['permissionId']}/decide", headers=guest, json=approval())
+            assert blocked.status_code == 409 and blocked.json()["detail"]["artistConsent"]["choice"] == "ask"
+            answer = artist_approval(guest, side)
+            assert answer["aiUse"] == side["artistRequest"]["aiUse"] == side["request"]["context"]["aiUse"]
+            assert answer["territory"] == "US" and "tourStep" not in str(answer)
+        else:
+            assert "artistClientId" not in side
         response = client.post(f"/v1/permission-requests/{side['permissionId']}/decide", headers=guest, json=approval())
         assert response.status_code == 200, response.text
         receipt = response.json()["receipt"]
@@ -78,6 +96,7 @@ def test_tour_has_two_separate_pending_rights_and_real_signed_receipts(guest):
     refreshed = prepared(guest)
     assert [s["permissionId"] for s in refreshed["sides"]] == [s["permissionId"] for s in tour["sides"]]
     assert all(s["permission"]["status"] == "approved" for s in refreshed["sides"])
+    assert refreshed["sides"][0]["artistRequest"]["myDecision"] == "approved"
     assert len(client.get("/v1/session", headers=guest).json()["organizations"]) == 3
 
 
@@ -148,6 +167,11 @@ def test_each_guest_gets_separate_records_and_cannot_read_another_tour(guest):
     assert second["requester"]["id"] != first["requester"]["id"]
     assert second["identifiers"]["isrc"] != first["identifiers"]["isrc"]
     assert client.get(f"/v1/permission-requests/{first['sides'][0]['permissionId']}", headers=other).status_code == 403
+    label = first["sides"][0]
+    root = f"/v1/artist/clients/{label['artistClientId']}"
+    assert client.get(root, headers=other).status_code == 404
+    assert client.post(f"{root}/permission-requests/{label['permissionId']}/decision", headers=other,
+                       json={"decision": "approved"}).status_code == 404
 
 
 def test_expired_worker_is_fenced_before_it_can_duplicate_a_permission(guest, monkeypatch):

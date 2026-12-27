@@ -11,11 +11,29 @@ from models import (ArtistAccessRecord, ArtistConsentRecord, ArtistRequestDecisi
                     CatalogClientRecord, ClientConsentSettingRecord, OrganizationRecord, PermissionRequestRecord,
                     RightsContractRecord, UserRecord)
 from services.artist_consent import (CHOICES, active_access, client_works, consent_required, current_consent,
-                                     effective_choices, policy_conflicts)
+                                     consent_usage, effective_choices, policy_conflicts)
 from services.policy_vocabulary import AI_USAGE_KEYS
 
 DECISION_ROLES = {"owner", "admin", "rights_manager"}
 ARTIST_DECISIONS = {"approved", "declined"}
+
+
+def _request_scope(row):
+    # Never forward the full requester context, provenance, or private reviewer notes.
+    raw = (row.context or {}).get("aiUse")
+    ai = {}
+    if isinstance(raw, dict):
+        for key in ("inputAssets", "acceptedSafeguards"):
+            values = raw.get(key)
+            if isinstance(values, list) and all(isinstance(value, str) for value in values):
+                ai[key] = values
+        if isinstance(raw.get("modelScope"), str):
+            ai["modelScope"] = raw["modelScope"]
+        for key in ("sourceDurationSeconds", "outputDurationSeconds", "lyricCharacters",
+                    "sourceRetentionDays", "embeddingRetentionDays"):
+            if type(raw.get(key)) in (int, float):
+                ai[key] = raw[key]
+    return {"territory": row.territory, "termStart": row.term_start, "termEnd": row.term_end, "aiUse": ai}
 
 
 class ArtistInvite(BaseModel):
@@ -69,9 +87,11 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
             raise HTTPException(404, "Client not found in this organization")
         return user, client
 
-    def artist_client(db, client_id, token, response):
+    def artist_client(db, client_id, token, response, *, lock=False):
         private(response)
         user = require_user(db, token)
+        if lock:
+            db.query(CatalogClientRecord).filter_by(id=client_id).with_for_update().first()
         # Not-found for strangers and revoked access alike, so a client ID reveals nothing.
         if not active_access(db, client_id=client_id, user_id=user.id):
             raise HTTPException(404, "No client with this ID is shared with your account")
@@ -117,6 +137,11 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
             raise HTTPException(422, "Public sandbox artists use synthetic @sandbox.invalid addresses")
         org = db.get(OrganizationRecord, org_id)
         with write_lock(db):
+            db.query(CatalogClientRecord).filter_by(id=client.id).with_for_update().one()
+            # Only the reasoned requirement endpoint may change an existing mandate.
+            setting = db.query(ClientConsentSettingRecord).filter_by(client_id=client.id).first()
+            if setting and setting.consent_required != req.consent_required:
+                raise HTTPException(409, "Change the consent requirement separately before inviting another artist")
             person = db.query(UserRecord).filter(UserRecord.email == email).first()
             if not person:
                 person = UserRecord(email=email, display_name=email.split("@", 1)[0], role="artist")
@@ -142,6 +167,8 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
                      if req.consent_required else [])
         result = {"accessId": access.id, "clientId": client.id, "email": email, "consentRequired": req.consent_required,
                   "sent": False, "signInUrl": settings.CONSOLE_BASE_URL, "policyConflicts": conflicts}
+        if settings.NODE_DEPLOYMENT_MODE == "public_sandbox" and email.endswith("@sandbox.invalid"):
+            return result
         link = magic.create_link(email)
         provider = notifier()
         if provider.enabled:
@@ -164,6 +191,7 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
                db: Session = Depends(get_db), x_session_id: str | None = Header(default=None)):
         user, client = label_client(db, org_id, client_id, x_session_id, response)
         with write_lock(db):
+            db.query(CatalogClientRecord).filter_by(id=client.id).with_for_update().one()
             access = db.query(ArtistAccessRecord).filter_by(id=access_id, client_id=client.id).first()
             if not access:
                 raise HTTPException(404, "Artist access not found for this client")
@@ -181,6 +209,7 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
                     db: Session = Depends(get_db), x_session_id: str | None = Header(default=None)):
         user, client = label_client(db, org_id, client_id, x_session_id, response)
         with write_lock(db):
+            db.query(CatalogClientRecord).filter_by(id=client.id).with_for_update().one()
             set_requirement(db, client, required=req.consent_required, user=user)
             audit(db, org_id=org_id, action="artist.consent_requirement.changed", resource_type="catalog_client",
                   resource_id=client.id, actor_type="organization_member", actor_user_id=user.id,
@@ -239,12 +268,11 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
             if row.requester_org_id not in requesters:
                 requesters[row.requester_org_id] = db.get(OrganizationRecord, row.requester_org_id)
             requests.append({"id": row.id, "workKey": row.work_key, "intendedUsage": row.intended_usage,
-                             "status": row.status, "territory": row.territory, "termStart": row.term_start,
-                             "termEnd": row.term_end, "requestedAt": row.requested_at,
+                             "status": row.status, **_request_scope(row), "requestedAt": row.requested_at,
                              "requester": requesters[row.requester_org_id].name if requesters[row.requester_org_id] else None,
                              "myDecision": answers.get(row.id),
                              "needsMyDecision": required and row.status == "pending" and row.id not in answers
-                             and choices.get(row.intended_usage) == "ask"})
+                             and choices.get(consent_usage(row.intended_usage)) == "ask"})
         return {"client": {"id": client.id, "name": client.name, "orgId": client.org_id,
                                       "orgName": org_name(db, client)},
                 "consent": _consent(consent, required=required), "works": works, "requests": requests}
@@ -252,12 +280,12 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
     @app.put("/v1/artist/clients/{client_id}/consent")
     def record_consent(client_id: str, req: ConsentInput, response: Response, db: Session = Depends(get_db),
                        x_session_id: str | None = Header(default=None)):
-        user, client = artist_client(db, client_id, x_session_id, response)
         if set(req.choices) != set(AI_USAGE_KEYS):
             raise HTTPException(422, "Record a choice for every AI use")
         if any(value not in CHOICES for value in req.choices.values()):
             raise HTTPException(422, "Each choice must be allow, ask or refuse")
         with write_lock(db):
+            user, client = artist_client(db, client_id, x_session_id, response, lock=True)
             previous = current_consent(db, client.id)
             version = previous.version if previous else 0
             if req.expected_version != version:
@@ -280,8 +308,9 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
             # A stricter answer never revokes a grant on its own; the label reviews each one.
             flagged = []
             for grant in client_requests(db, client):
-                choice = choices.get(grant.intended_usage)
-                if grant.status == "approved" and choice in {"ask", "refuse"} and before.get(grant.intended_usage) != choice:
+                usage = consent_usage(grant.intended_usage)
+                choice = choices.get(usage)
+                if grant.status == "approved" and choice in {"ask", "refuse"} and before.get(usage) != choice:
                     flagged.append(grant.id)
                     audit(db, org_id=client.org_id, action="permission_request.artist_consent_changed",
                           resource_type="permission_request", resource_id=grant.id, actor_type="artist",
@@ -295,16 +324,18 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
     @app.post("/v1/artist/clients/{client_id}/permission-requests/{permission_id}/decision", status_code=201)
     def answer(client_id: str, permission_id: str, req: RequestAnswer, response: Response,
                db: Session = Depends(get_db), x_session_id: str | None = Header(default=None)):
-        user, client = artist_client(db, client_id, x_session_id, response)
         if req.decision not in ARTIST_DECISIONS:
             raise HTTPException(422, "Answer approved or declined")
         with write_lock(db):
+            # Match the permission -> client lock order used by grant issuance.
+            db.query(PermissionRequestRecord).filter_by(id=permission_id).with_for_update().first()
+            user, client = artist_client(db, client_id, x_session_id, response, lock=True)
             permission = next((row for row in client_requests(db, client) if row.id == permission_id), None)
             if not permission:
                 raise HTTPException(404, "No request for this client's works has this ID")
             if permission.status != "pending":
                 raise HTTPException(409, "Only a pending request can take your answer")
-            if not consent_required(db, client.id) or effective_choices(current_consent(db, client.id)).get(permission.intended_usage) != "ask":
+            if not consent_required(db, client.id) or effective_choices(current_consent(db, client.id)).get(consent_usage(permission.intended_usage)) != "ask":
                 raise HTTPException(409, "Your recorded choices already answer this use")
             if db.query(ArtistRequestDecisionRecord).filter_by(permission_request_id=permission.id, client_id=client.id).first():
                 raise HTTPException(409, "You already answered this request")
@@ -315,6 +346,7 @@ def register_artist_routes(app, *, get_db, require_user, require_membership, aud
                 note=note, decided_by_user_id=user.id, created_at=decided_at,
                 statement=statement(db, "clef.artist-request-decision.v1", client, permissionRequestId=permission.id,
                                     workKey=permission.work_key, intendedUsage=permission.intended_usage,
+                                    **_request_scope(permission),
                                     decision=req.decision, note=note, decidedAt=decided_at.isoformat() + "Z"))
             db.add(record)
             db.flush()

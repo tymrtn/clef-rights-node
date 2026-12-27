@@ -40,6 +40,36 @@ function button(label: string) {
 }
 async function click(label: string) { await act(async () => { button(label).props.onClick(); }); }
 
+it("blocks only the recording until the guest makes a real artist decision", async () => {
+  const tour = fixture();
+  const side = tour.sides[0];
+  side.artistClientId = "mara";
+  side.artistConsent = { required: true, version: 0, statement: null,
+    choices: { ai_grounded_generation: "ask", ai_model_training: "ask", ai_lyric_analysis: "allow" } };
+  side.artistRequest = { needsMyDecision: true, myDecision: null };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init) => {
+    if (url.endsWith("/mara/consent")) {
+      expect(init.method).toBe("PUT");
+      const body = JSON.parse(init.body);
+      expect(body.expected_version).toBe(0);
+      expect(body.choices).toEqual({ ai_grounded_generation: "ask", ai_model_training: "refuse", ai_lyric_analysis: "allow" });
+      side.artistConsent = { ...side.artistConsent!, version: 1, choices: body.choices };
+    }
+    if (url.endsWith("/mara/permission-requests/request-label/decision")) {
+      expect(JSON.parse(init.body)).toEqual({ decision: "approved" });
+      side.artistRequest = { needsMyDecision: false, myDecision: "approved" };
+    }
+    return ok(tour);
+  }));
+  await mount(); await click("Review a request");
+  expect(button("Approve recording").props.disabled).toBe(true);
+  expect(button("Approve composition").props.disabled).toBe(false);
+  await click("Review artist choices"); await click("Save “ask each time”");
+  expect(text()).toContain("Signed choices · v1");
+  await click("Approve as Mara"); await click("Review a request");
+  expect(button("Approve recording").props.disabled).toBe(false);
+});
+
 it("prepares the example and keeps the label and publisher decisions separate", async () => {
   const tour = fixture();
   const decisions: string[] = [];

@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 from types import SimpleNamespace
 import uuid
 
@@ -26,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import httpx
 from run_federation_preview import Node, request_body, verify_requests  # also puts backend/ on sys.path
 from reference_catalog import ISRC, consent, seed
-from services.federation import validate_origin
+from services.federation import DESCRIPTOR_SCHEMA, Peer, validate_origin, verify_peer_signature
 
 
 class HostedNode(Node):
@@ -41,13 +42,20 @@ def pinned(origin, public_key):
     response = httpx.get(f"{origin}/.well-known/clef-node", timeout=10, follow_redirects=False, trust_env=False)
     if response.status_code != 200:
         raise RuntimeError(f"{origin} has no node descriptor ({response.status_code}); is federation enabled?")
-    payload = response.json()["payload"]
+    statement = response.json()
+    payload = statement["payload"]
+    verify_peer_signature(statement, Peer("proof", origin, payload["nodeId"], public_key))
+    if (payload["schemaVersion"] != DESCRIPTOR_SCHEMA or payload["origin"] != origin
+            or not payload["issuedAt"] <= time.time() < payload["expiresAt"]):
+        raise RuntimeError(f"Stale or mismatched descriptor for {origin}")
     if not any(key["publicKey"] == public_key and key["status"] == "current" for key in payload["keys"]):
         raise RuntimeError(f"{origin} signs with a key other than the pinned one")
     return SimpleNamespace(node_id=payload["nodeId"], public_key_b64=public_key)
 
 
 def main(argv=None):
+    if not __debug__:
+        raise RuntimeError("Run the proof without Python optimization; assertions are required")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--label-origin", required=True)
     parser.add_argument("--publisher-origin", required=True)
@@ -67,6 +75,8 @@ def main(argv=None):
         origins = [validate_origin(args.label_origin, allow_loopback=args.allow_loopback),
                    validate_origin(args.publisher_origin, allow_loopback=args.allow_loopback)]
         signers = [pinned(origins[0], args.label_key), pinned(origins[1], args.publisher_key)]
+        if signers[0].node_id == signers[1].node_id or args.label_key == args.publisher_key:
+            raise RuntimeError("This proof requires two independently signed nodes")
         if args.label_guest:
             guest = httpx.post(f"{origins[0]}/api/v1/sandbox/session", timeout=20, trust_env=False, follow_redirects=False)
             if guest.status_code != 200:
@@ -78,7 +88,15 @@ def main(argv=None):
         result = nodes[0].call("POST", "/v1/federation/search", {"query": ISRC})
         assert result["partial"] is False and {row["entry"]["rightType"] for row in result["results"]} == {"master", "composition"}
         steps.append("Two hosted nodes return the recording and composition for one fictional ISRC")
-        composition = next(row for row in result["results"] if row["entry"]["rightType"] == "composition")
+        remote = fixtures[1]
+        matches = [row for row in result["results"] if row["entry"]["rightType"] == "composition"
+                   and row["entry"]["synthetic"] is True and row["entry"]["catalogReferences"]["isrc"] == ISRC
+                   and row["entry"]["publicationId"] == remote["publication"]["id"]
+                   and row["entry"]["authorityClaimId"] == remote["claim"]["id"]
+                   and row["source"]["nodeId"] == signers[1].node_id and row["source"]["origin"] == origins[1]]
+        if len(matches) != 1:
+            raise RuntimeError("Expected exactly one pinned publisher fixture; no request sent")
+        composition = matches[0]
         slug = f"example-requester-{uuid.uuid4().hex[:12]}" if args.label_guest else "connected-example-requester"
         request_steps, requester = verify_requests(nodes, fixtures, origins, signers, composition, requester_slug=slug)
         steps.extend(request_steps)
@@ -86,13 +104,14 @@ def main(argv=None):
             refused = nodes[0].http.get(f"/v1/organizations/{requester['id']}/catalog/publications", headers=nodes[0].headers)
             assert refused.status_code == 403
             steps.append("An anonymous sandbox guest can search and request terms but cannot publish to the network")
-        remote = fixtures[1]
         publication = next(row for row in nodes[1].call("GET", f"{remote['root']}/catalog/publications")["publications"]
                            if row["authorityClaimId"] == remote["claim"]["id"])
         nodes[1].call("POST", f"{remote['root']}/catalog/publications/{publication['id']}/withdraw", {"expected_revision": publication["revision"]})
-        refused = nodes[0].http.post("/v1/federation/permission-requests", headers=nodes[0].headers, json=request_body(composition, requester))
-        assert refused.status_code == 409 and "not currently published" in refused.json()["detail"]
-        consent(nodes[1], remote["root"], remote["claim"]["id"])
+        try:
+            refused = nodes[0].http.post("/v1/federation/permission-requests", headers=nodes[0].headers, json=request_body(composition, requester))
+            assert refused.status_code == 409 and "not currently published" in refused.json()["detail"]
+        finally:
+            consent(nodes[1], remote["root"], remote["claim"]["id"])
         steps.append("A withdrawn entry refuses new requests across the internet; renewed consent restores it")
         proof = {"schemaVersion": "clef.hosted-federation-proof.v1", "synthetic": True, "origins": origins,
                  "nodeIds": [signer.node_id for signer in signers], "passed": steps}

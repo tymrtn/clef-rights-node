@@ -10,6 +10,10 @@ from services.policy_vocabulary import AI_USAGE_KEYS
 CHOICES = ("allow", "ask", "refuse")
 
 
+def consent_usage(usage):
+    return "ai_model_training" if usage == "ai_training_recursive" else usage
+
+
 @dataclass(frozen=True)
 class ConsentGate:
     """The binding answer for one AI use of one work; decision is the artist's answer to one request."""
@@ -62,9 +66,13 @@ def effective_choices(record: Optional[ArtistConsentRecord]) -> dict:
 
 def consent_gate(db, *, org_id, work_key, usage, permission_id=None) -> Optional[ConsentGate]:
     """None when no binding consent applies: a non-AI use, an unassigned work, or advisory consent."""
+    usage = consent_usage(usage)
     if usage not in AI_USAGE_KEYS:
         return None
     client = work_client(db, org_id=org_id, work_key=work_key)
+    if client:
+        # Serialize grant evaluation with consent, requirement and access changes.
+        db.query(CatalogClientRecord).filter_by(id=client.id).with_for_update().one()
     if not client or not consent_required(db, client.id):
         return None
     decision = None
@@ -77,9 +85,9 @@ def consent_gate(db, *, org_id, work_key, usage, permission_id=None) -> Optional
 def conflicting_uses(usage_matrix: dict, choices: dict) -> list:
     """A refused use must be blocked, and a use the artist wants to be asked about cannot be automatic."""
     # The policy evaluator treats a use the matrix omits as blocked.
-    return [key for key in AI_USAGE_KEYS
-            if (choices[key] == "refuse" and usage_matrix.get(key, "blocked") != "blocked")
-            or (choices[key] == "ask" and usage_matrix.get(key) == "allowed")]
+    return [key for key in [*AI_USAGE_KEYS, "ai_training_recursive"]
+            if (choices[consent_usage(key)] == "refuse" and usage_matrix.get(key, "blocked") != "blocked")
+            or (choices[consent_usage(key)] == "ask" and usage_matrix.get(key) == "allowed")]
 
 
 def policy_conflicts(db, *, org_id, client_id, choices) -> list:

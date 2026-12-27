@@ -103,10 +103,10 @@ def record_consent(data, headers, selected, *, expected_version=0, reference="ma
                       json={"choices": selected, "note": "My choices for AI use", "expected_version": expected_version})
 
 
-def request(data):
+def request(data, usage=USE):
     return client.post("/v1/permission-requests", headers=data["requester"], json={
         "requester_org_id": data["requester_org"]["id"], "authority_claim_id": data["claim"]["id"],
-        "intended_usage": USE, "territory": "US", "term_start": "2026-12-01", "term_end": "2027-11-30",
+        "intended_usage": usage, "territory": "US", "term_start": "2026-12-01", "term_end": "2027-11-30",
         "context": {"restrictionCategories": [], "aiUse": AI_USE}})
 
 
@@ -204,6 +204,17 @@ def test_refusal_blocks_new_requests_and_policies_that_allow_the_use():
     assert publish(data, "requires_approval").status_code == 409
     assert publish(data, "allowed").status_code == 409
     assert publish(data, "blocked").status_code == 200
+
+
+def test_legacy_training_honors_refusal_and_invites_cannot_downgrade_it():
+    data = world()
+    assert publish(data, "allowed", key="ai_training_recursive").status_code == 200
+    assert invite(data).status_code == 201
+    assert invite(data, email=data["emails"]["other"], consent_required=False).status_code == 409
+    assert record_consent(data, artist(data), choices(ai_model_training="refuse")).status_code == 200
+    refused = request(data, "ai_training_recursive")
+    assert refused.status_code == 409 and refused.json()["detail"]["artistConsent"]["choice"] == "refuse"
+    assert publish(data, "allowed", key="ai_training_recursive").status_code == 409
 
 
 def test_a_use_the_policy_does_not_list_is_blocked_and_cannot_conflict():

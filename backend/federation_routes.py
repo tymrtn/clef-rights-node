@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models import AuthorityClaimRecord, CatalogPublicationRecord, OrganizationRecord, RightsContractRecord
+from services import artist_consent
 from services.federation import (ClosedModel, DESCRIPTOR_SCHEMA, DiscoveryPayload, FederationConfig, PeerSearchInput,
     PublicEntry, SCHEMA, SearchInput, STATEMENT_TTL, TERMS_SCHEMA, decode_key, query_peer, sign_discovery, validate_policy)
 from services.receipts import canonical_json, sha256_hex
@@ -99,8 +100,16 @@ def register_federation_routes(app, *, settings, signer, get_db, require_user, r
         if not any(state != "blocked" for state in policy["usage"].values()):
             raise HTTPException(409, "This policy blocks every use; update it before publishing availability")
         # Private evidence affects freshness without becoming a public search field.
-        basis = sha256_hex(canonical_json({"claim": {"status": claim.status, "evidence": claim.evidence},
-            "contract": raw, "payload": payload}))
+        inputs = {"claim": {"status": claim.status, "evidence": claim.evidence},
+                  "contract": raw, "payload": payload}
+        client = artist_consent.work_client(db, org_id=claim.org_id, work_key=claim.work_key)
+        if client and artist_consent.consent_required(db, client.id):
+            consent = artist_consent.current_consent(db, client.id)
+            choices = artist_consent.effective_choices(consent)
+            if artist_consent.conflicting_uses(policy["usage"], choices):
+                raise HTTPException(409, "Update the policy to respect the artist's choices before publishing")
+            inputs["artistConsent"] = {"client": client.id, "version": consent.version if consent else 0}
+        basis = sha256_hex(canonical_json(inputs))
         return payload, basis
 
     def next_preview(db, org_id, claim_id, *, lock=False):

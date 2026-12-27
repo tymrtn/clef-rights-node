@@ -8,6 +8,9 @@ type Permission = {
   context: { aiUse: { inputAssets: string[]; sourceDurationSeconds: number; outputDurationSeconds: number } };
 };
 export type TourSide = {
+  artistClientId?: string;
+  artistConsent?: { required: boolean; version: number; choices: Record<string, string>; statement: unknown };
+  artistRequest?: { myDecision: "approved" | "declined" | null; needsMyDecision: boolean } | null;
   role: "label" | "publisher"; name: string; orgId: string; rightType: string; workKey: string;
   permissionId: string; permission: Permission; request: Record<string, any>;
   authority: { status: string; territory: string; evidence: { share?: string; controlledShare?: string } };
@@ -59,6 +62,14 @@ export function scopeProbe(side: TourSide, kind: "training" | "territory" | "dur
   if (kind === "territory") payload.territory = "worldwide";
   if (kind === "duration") payload.context.aiUse.sourceDurationSeconds = 300;
   return payload;
+}
+
+function artistHold(side: TourSide) {
+  if (!side.artistConsent?.required || side.permission.status !== "pending") return "";
+  if (!side.artistRequest) return "Check the artist assignment in the catalog.";
+  if (side.artistRequest.myDecision === "declined") return "Mara declined this request. Start a fresh example to try another decision.";
+  if (side.artistConsent.choices.ai_grounded_generation === "refuse") return "Mara refuses this use. The label cannot approve it.";
+  return side.artistRequest.needsMyDecision ? "Waiting for Mara’s answer before the label can approve." : "";
 }
 
 function statusLabel(value: string) {
@@ -117,6 +128,23 @@ export function SandboxTour({ session, onConsole, onSetup, onSignOut, onRestart,
       if (alive.current) setNotice(`${side.role === "label" ? "Recording" : "Composition"} decision recorded. ${decision === "approved" ? "The signed receipt is ready to inspect." : "The request is closed."}`);
     } else if (failure) throw failure;
   }
+  async function saveChoices(side: TourSide, choice: "ask" | "refuse") {
+    const current = side.artistConsent!;
+    const choices = { ...current.choices, ai_grounded_generation: choice, ai_model_training: "refuse" };
+    try {
+      await request(`/v1/artist/clients/${side.artistClientId}/consent`, session, "PUT",
+        { choices, expected_version: current.version });
+    } finally { await reload(); }
+    setNotice("Artist choices recorded and signed by the node. These choices do not issue a license.");
+  }
+  async function answer(side: TourSide, decision: "approved" | "declined") {
+    try {
+      await request(`/v1/artist/clients/${side.artistClientId}/permission-requests/${side.permissionId}/decision`,
+        session, "POST", { decision });
+    } finally { await reload(); }
+    setNotice(decision === "approved" ? "Mara agreed to this request only. The label and publisher decide separately."
+      : "Mara declined this request. The label cannot override that answer in this example.");
+  }
   async function verify(side: TourSide, tamper = false) {
     if (!side.permission.receiptId) return;
     const receipt = await request<any>(`/v1/receipts/${side.permission.receiptId}`, session);
@@ -135,12 +163,14 @@ export function SandboxTour({ session, onConsole, onSetup, onSignOut, onRestart,
       if (alive.current) setNotice(`This request was accepted with status “${result.status}” under the current policy. Inspect it in the full console.`);
     } catch (caught) {
       if (!(caught instanceof TourError && caught.status === 409 &&
-        (Array.isArray(caught.detail?.policyEvaluation) || caught.detail === "Requested territory exceeds the verified authority claim"))) throw caught;
+        (Array.isArray(caught.detail?.policyEvaluation) || caught.detail?.artistConsent || caught.detail === "Requested territory exceeds the verified authority claim"))) throw caught;
       if (alive.current) setNotice(`Stopped by the live permission check: ${caught.message}.`);
     }
   }
 
   const selected = tour?.sides.find(side => side.role === perspective) || tour?.sides[0];
+  const label = tour?.sides.find(side => side.role === "label");
+  const consent = label?.artistConsent;
   const approvals = tour?.sides.filter(side => side.permission.status === "approved").length || 0;
   const sectionIndex = steps.findIndex(step => step.id === section);
   const message = <div aria-live="polite">{error && <div className="tour-message tour-error" role="alert">{error} <button disabled={busy} onClick={() => void run(async () => { await reload("POST"); })}>Reload example</button></div>}{notice && <div className="tour-message">{notice}</div>}</div>;
@@ -154,7 +184,7 @@ export function SandboxTour({ session, onConsole, onSetup, onSignOut, onRestart,
       <div className="tour-intro"><p className="tour-kicker">Catalog controls for the AI licensing era</p>
         <h1>Two approvals for<br />one AI music request.</h1>
         <p>Review the recording and composition separately, preserve Mara Vale’s conditions and give the requester a verifiable decision.</p>
-        <p className="tour-small">You play each reviewer in this fictional example. Every action uses Clef’s permission checks and signing system. Use fictional data throughout this public sandbox.</p>
+        <p className="tour-small">You play the artist and both reviewers with one sandbox account. Each action uses Clef’s permission checks and signing system. Use fictional data only.</p>
       </div>
       {!tour ? <section className="tour-card" aria-busy={!error}><h2>{error ? "Let’s finish preparing your example" : "Preparing your example catalog…"}</h2><p>Connecting the recording, composition and review requests.</p>{message}</section> : <>
         <nav className="tour-steps" aria-label="Walkthrough steps">{steps.map((step, i) => <button key={step.id} aria-current={step.id === section ? "step" : undefined} onClick={() => { setSection(step.id); setNotice(""); setError(""); }}><span>{String(i + 1).padStart(2, "0")}</span>{step.label}</button>)}</nav>
@@ -174,7 +204,33 @@ export function SandboxTour({ session, onConsole, onSetup, onSignOut, onRestart,
           <p className="tour-small">Pairing source: {tour.identifiers.source}. Identifiers and ownership are illustrative. The catalog records carry this source reference; each organization has its own reviewed example mandate.</p>
         </section>}
         {section === "choices" && selected && <section aria-labelledby="tour-choices-title">
-          <div className="tour-section-heading"><p className="tour-kicker">02 / Artist choices</p><h2 id="tour-choices-title">Turn “ask me first” into a usable policy.</h2><p>{selected.name} keeps a versioned policy for the {selected.rightType}. Explore the current policy in the console to change the conditions.</p></div>
+          <div className="tour-section-heading"><p className="tour-kicker">02 / Artist choices</p><h2 id="tour-choices-title">Let Mara decide before the label signs.</h2><p>The artist’s answer applies to the recording. It cannot grant the composition or replace either rights holder’s decision.</p></div>
+          {label && consent?.required && label.artistRequest ? <div className="tour-grid tour-artist">
+            <article className="tour-card">
+              <span className="tour-pill">{consent.version ? `Signed choices · v${consent.version}` : "Default · ask each time"}</span>
+              <h3>Act as {tour.artist}</h3>
+              <p>Set a rule for Mara’s recordings at Example Records. Both options refuse model training and leave other uses unchanged.</p>
+              <dl><div><dt>Grounded generation</dt><dd>{consent.choices.ai_grounded_generation === "ask" ? "Ask each time" : consent.choices.ai_grounded_generation}</dd></div>
+                <div><dt>Model training</dt><dd>{consent.choices.ai_model_training === "ask" ? "Ask each time" : consent.choices.ai_model_training}</dd></div></dl>
+              {label.permission.status === "pending" && !label.artistRequest.myDecision && <div className="tour-actions">
+                <button className="tour-primary" disabled={busy || (consent.choices.ai_grounded_generation === "ask" && consent.choices.ai_model_training === "refuse")} onClick={() => void run(() => saveChoices(label, "ask"))}>Save “ask each time”</button>
+                <button disabled={busy || (consent.choices.ai_grounded_generation === "refuse" && consent.choices.ai_model_training === "refuse")} onClick={() => void run(() => saveChoices(label, "refuse"))}>Refuse generation</button>
+              </div>}
+              {!!consent.statement && <div className="tour-verification"><details><summary>Inspect signed choices</summary><pre>{JSON.stringify(consent.statement, null, 2)}</pre></details></div>}
+            </article>
+            <article className="tour-card">
+              <span className="tour-kicker">One request · recording only</span><h3>{tour.title}</h3>
+              <p>{tour.requester.name} wants to use {label.permission.context.aiUse.sourceDurationSeconds} seconds of stems for a {label.permission.context.aiUse.outputDurationSeconds}-second instrumental study.</p>
+              <dl><div><dt>Scope</dt><dd>Private model · {label.permission.territory}</dd></div>
+                <div><dt>Term</dt><dd>{label.permission.termStart} → {label.permission.termEnd}</dd></div>
+                <div><dt>Source and embedding retention</dt><dd>7 days</dd></div></dl>
+              <p role="status">{artistHold(label) || (label.artistRequest.myDecision === "approved" ? "Mara approved this request only." : "No artist answer required.")}</p>
+              {label.artistRequest.needsMyDecision && <><p className="tour-small">This answer is final for this request.</p><div className="tour-actions">
+                <button className="tour-primary" disabled={busy} onClick={() => void run(() => answer(label, "approved"))}>Approve as Mara</button>
+                <button disabled={busy} onClick={() => void run(() => answer(label, "declined"))}>Decline as Mara</button>
+              </div></>}
+            </article>
+          </div> : <p className="tour-message">Start a fresh example to try binding artist consent. <button disabled={busy} onClick={() => void run(onRestart)}>Start fresh</button></p>}
           <div className="tour-grid"><article className="tour-card"><span className="tour-pill">Policy version {selected.policy.version}</span><h3>Generation using licensed music</h3><p className="tour-policy-state">{selected.policy.contract.matrix.usage.ai_grounded_generation === "requires_approval" ? "Artist representative reviews each request" : selected.policy.contract.matrix.usage.ai_grounded_generation === "blocked" ? "Blocked by the current policy" : "Allowed within the published conditions"}</p><dl>{Object.entries(selected.policy.contract.aiPolicy.inputs).map(([key, value]) => <div key={key}><dt>{({ full_mix: "Full recording", stems: "Stems", isolated_vocals: "Isolated vocals", lyrics: "Lyrics", composition_data: "Composition data", reference_embeddings: "Reference embeddings" } as Record<string, string>)[key] || key}</dt><dd>{value === "requires_approval" ? "Review required" : value === "blocked" ? "Blocked" : "Allowed"}</dd></div>)}</dl><button className="tour-link" onClick={() => onConsole(selected.orgId, "policies")}>Open the full policy ↗</button></article>
             <article className="tour-card"><h3>Give the request clear boundaries.</h3><dl>{Object.entries(selected.policy.contract.aiPolicy.limits).map(([key, value]) => <div key={key}><dt>{({ maxSourceDurationSeconds: "Source audio · seconds", maxOutputDurationSeconds: "Output · seconds", maxLyricCharacters: "Lyric characters", sourceRetentionDays: "Source retention · days", embeddingRetentionDays: "Embedding retention · days" } as Record<string, string>)[key] || key}</dt><dd>{value ?? "Set in the individual license"}</dd></div>)}</dl><p>Model access, credit, similarity review and deletion obligations are set alongside these limits.</p><p className="tour-small">Stems and lyrics here describe permitted inputs. Organizations arrange audio delivery and require watermarking and usage reports from their production partners.</p></article></div>
         </section>}
@@ -182,7 +238,9 @@ export function SandboxTour({ session, onConsole, onSetup, onSignOut, onRestart,
           <div className="tour-section-heading"><p className="tour-kicker">03 / The request</p><h2 id="tour-review-title">A specific use. A separate decision for each right.</h2><p>{tour.requester.name} requests a 60-second instrumental study, using up to 30 seconds of source material in a private model for the United States.</p></div>
           <div className="tour-grid">{tour.sides.map(side => <article key={side.role} className="tour-card"><div className="tour-asset-heading"><span className="tour-kicker">{side.role === "label" ? "Label review" : "Publisher review"}</span><span className={`tour-pill ${side.permission.status === "approved" ? "tour-approved" : ""}`}>{statusLabel(side.permission.status)}</span></div><h3>{side.name}</h3><dl><div><dt>Right requested</dt><dd>{side.rightType === "master" ? "Recording" : "Composition"}</dd></div><div><dt>Input</dt><dd>{side.permission.context.aiUse.inputAssets.map(value => value === "composition_data" ? "Composition data" : value === "stems" ? "Stems" : value).join(", ")}</dd></div><div><dt>Territory</dt><dd>{side.permission.territory}</dd></div><div><dt>Term</dt><dd>{side.permission.termStart} → {side.permission.termEnd}</dd></div></dl>
             <p className="tour-small">Approval includes the credit “Paper Skies — Mara Vale (fictional sandbox example)” in the description and metadata, plus publication evidence within 30 days.</p>
-            {side.permission.status === "pending" && <div className="tour-actions"><button className="tour-primary" disabled={busy} onClick={() => void run(() => decide(side, "approved"))}>Approve {side.role === "label" ? "recording" : "composition"} use</button><button disabled={busy} onClick={() => void run(() => decide(side, "rejected"))}>Decline</button></div>}
+            {artistHold(side) && <p className="tour-message">{artistHold(side)} <button onClick={() => setSection("choices")}>Review artist choices</button></p>}
+            {side.artistRequest?.myDecision === "approved" && !artistHold(side) && <p className="tour-small">Mara approved this request only.</p>}
+            {side.permission.status === "pending" && <div className="tour-actions"><button className="tour-primary" disabled={busy || !!artistHold(side)} onClick={() => void run(() => decide(side, "approved"))}>Approve {side.role === "label" ? "recording" : "composition"} use</button><button disabled={busy} onClick={() => void run(() => decide(side, "rejected"))}>Decline</button></div>}
             <button className="tour-link" onClick={() => onConsole(side.orgId, "permissions")}>Inspect the request and review history ↗</button>
           </article>)}</div>
           <aside className="tour-challenge"><div><h3>Try a request beyond the agreed scope.</h3><p>These buttons submit a different request through the same API. The published policy and territorial mandate decide what happens.</p></div><div className="tour-actions"><button disabled={busy} onClick={() => void run(() => probe(selected, "training"))}>Request model training</button><button disabled={busy} onClick={() => void run(() => probe(selected, "territory"))}>Request worldwide use</button><button disabled={busy} onClick={() => void run(() => probe(selected, "duration"))}>Request five minutes</button></div></aside>

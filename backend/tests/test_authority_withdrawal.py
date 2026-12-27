@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from models import AuditEventRecord, AuthorityClaimRecord, OrganizationMembershipRecord
 from test_api import client, SessionLocal, _session_headers, _create_api_credential
-from test_sandbox_tour import guest, prepared, approval
+from test_sandbox_tour import guest, prepared, approval, artist_approval
 from test_federation import connected, preview_and_publish, public_search
 
 
@@ -30,6 +30,7 @@ def test_withdrawn_authority_blocks_new_requests_and_pending_approval(guest):
 
 def test_existing_signed_grant_retains_its_status_for_separate_review(guest):
     side = prepared(guest)['sides'][0]
+    artist_approval(guest, side)
     approved = client.post(f"/v1/permission-requests/{side['permissionId']}/decide", headers=guest, json=approval()).json()
     root, request = withdrawal(guest, side)
     result = client.post(root + '/withdraw', headers=guest, json=request)
@@ -85,7 +86,7 @@ def test_concurrent_exact_retries_record_one_withdrawal_and_preserve_review_acto
 def test_authority_withdrawal_removes_the_published_catalog_from_federation(connected):
     publication, _, _ = preview_and_publish(connected)
     headers, _, side, _ = connected
-    assert any(row['publicationId'] == publication['id'] for row in public_search()[1]['payload']['entries'])
+    assert any(row['publicationId'] == publication['id'] for row in public_search(side["label"])[1]['payload']['entries'])
     root, request = withdrawal(headers, side)
     assert client.post(root + '/withdraw', headers=headers, json=request).status_code == 200
-    assert not any(row['publicationId'] == publication['id'] for row in public_search()[1]['payload']['entries'])
+    assert not any(row['publicationId'] == publication['id'] for row in public_search(side["label"])[1]['payload']['entries'])

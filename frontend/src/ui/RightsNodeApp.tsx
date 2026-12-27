@@ -444,7 +444,7 @@ export function catalogSelectionFromMlcResult(result: Record<string, unknown>): 
   return { workKey: `mlc:${songCode}`, workTitle, artistName };
 }
 
-async function api<T>(path: string, session?: SessionCredential, init: RequestInit = {}): Promise<T> {
+async function apiResponse(path: string, session?: SessionCredential, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (session) headers.set("X-Session-Id", session.id);
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -459,13 +459,19 @@ async function api<T>(path: string, session?: SessionCredential, init: RequestIn
     }
     throw new ApiError(response.status, message);
   }
+  return response;
+}
+
+async function api<T>(path: string, session?: SessionCredential, init: RequestInit = {}): Promise<T> {
+  const response = await apiResponse(path, session, init);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
 export async function downloadPrivateReceipt(receiptId: string, session: SessionCredential): Promise<void> {
-  const receipt = await api<Record<string, unknown>>(`/v1/receipts/${encodeURIComponent(receiptId)}`, session);
-  const url = URL.createObjectURL(new Blob([JSON.stringify(receipt, null, 2)], { type: "application/json" }));
+  // A JavaScript number round-trip can change signed numeric fields.
+  const response = await apiResponse(`/v1/receipts/${encodeURIComponent(receiptId)}`, session);
+  const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;
   link.download = `clef-receipt-${receiptId.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`;
@@ -764,6 +770,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
     return saved ? { usage: saved.matrix.usage, restrictions: saved.matrix.restrictions, aiPolicy: saved.aiPolicy } : fallback;
   }, [organization.profile]);
   const [policies, setPolicies] = React.useState<Policy[]>([]);
+  const [metadata, setMetadata] = React.useState<Record<string, unknown>>({});
   const [catalogAssets, setCatalogAssets] = React.useState<CatalogAsset[]>([]);
   const [workKey, setWorkKey] = React.useState("");
   const [workTitle, setWorkTitle] = React.useState("");
@@ -785,6 +792,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
   React.useEffect(() => void load().catch((error) => setMessage(error.message)), [load]);
 
   function edit(policy: Policy) {
+    setMetadata(policy.contract?.metadata || {});
     setWorkKey(policy.workKey);
     setWorkTitle(policy.contract?.metadata?.workTitle || "");
     setArtistName(policy.artistName);
@@ -796,6 +804,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
   }
 
   function reset() {
+    setMetadata({});
     setWorkKey("");
     setWorkTitle("");
     setArtistName("");
@@ -814,7 +823,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
         body: JSON.stringify({
           artist_name: artistName,
           expected_version: version,
-          contract: { policyVersion: "clef.rights-policy.v2", matrix: { usage, restrictions }, aiPolicy, metadata: { workTitle } },
+          contract: { policyVersion: "clef.rights-policy.v2", matrix: { usage, restrictions }, aiPolicy, metadata: { ...metadata, workTitle } },
         }),
       });
       setMessage("Policy published as a new immutable version.");
@@ -828,7 +837,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
   return (
     <div className="grid gap-6 xl:grid-cols-[1.25fr_.75fr]">
       <Panel title={version ? `Edit policy v${version}` : "Publish a rights policy"} description="Declare every use and restriction. Omitted categories are blocked, and each publication creates an immutable version.">
-          {!version && <MlcCatalogSearch session={session} organization={organization} onSelect={(selection) => { setWorkKey(selection.workKey); setWorkTitle(selection.workTitle); if (selection.artistName) setArtistName(selection.artistName); }} />}
+          {!version && <MlcCatalogSearch session={session} organization={organization} onSelect={(selection) => { setWorkKey(selection.workKey); setWorkTitle(selection.workTitle); setArtistName(selection.artistName); }} />}
         <form onSubmit={save} className="mt-6 space-y-6">
           {!version && catalogAssets.length > 0 && <label className="block text-sm font-medium text-slate-800">Start from the managed catalog<select value="" onChange={(event) => { const asset = catalogAssets.find((item) => item.id === event.target.value); if (asset) { setWorkKey(asset.workKey); setWorkTitle(asset.title); setArtistName(asset.artist || ""); } }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2"><option value="">Choose a catalog work or enter one below</option>{catalogAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.title} — {asset.artist || "Artist not supplied"} ({asset.workKey}; v{asset.version})</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-500">Catalog selection fills metadata only. Publishing a policy still does not prove authority.</span></label>}
           <div className="grid gap-3 sm:grid-cols-3">
@@ -1110,20 +1119,31 @@ export function RequestPermission({ session, organization }: { session: SessionC
   const [termStart, setTermStart] = React.useState("");
   const [termEnd, setTermEnd] = React.useState("");
   const [scope, setScope] = React.useState(initialRequestScope);
+  const [sending, setSending] = React.useState(false);
+  const submitting = React.useRef(false);
+  const currentDraft = JSON.stringify([organization.id, selectedId, usage, territory, termStart, termEnd, scope]);
+  const draft = React.useRef(currentDraft);
+  draft.current = currentDraft;
   const [message, setMessage] = React.useState("");
+  React.useEffect(() => setMessage(""), [currentDraft]);
   React.useEffect(() => void api<{ claims: DirectoryClaim[] }>("/v1/directory/authority-claims", session).then((data) => setClaims(data.claims)).catch((error) => setMessage(error.message)), [session]);
   const selected = claims.find((claim) => claim.id === selectedId);
   const requiredSafeguards = selected ? AI_SAFEGUARD_KEYS.filter((key) => selected.aiPolicy?.safeguards?.[key]) : [];
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!scope.contentConfirmed) { setMessage("Confirm the content categories before submitting."); return; }
-    if (!selected) return;
+    if (!selected || submitting.current) return;
+    submitting.current = true;
+    setSending(true);
+    setMessage("");
     try {
       const response = await api<{ status: string }>("/v1/permission-requests", session, { method: "POST", body: JSON.stringify({ requester_org_id: organization.id, authority_claim_id: selected.id, intended_usage: usage, territory, term_start: termStart || null, term_end: termEnd || null, context: requestScopeContext(scope, usage), provenance: {} }) });
-      setMessage(response.status === "approved" ? "Approved automatically under the published policy; a signed receipt was issued." : "Request sent to the verified rights authority.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Request failed."); }
+      if (currentDraft === draft.current) setMessage(response.status === "approved" ? `Approved automatically for ${selected.workKey}. Check the receipt and current status in the ledger.` : "Request sent to the verified rights authority.");
+    } catch (error) {
+      if (currentDraft === draft.current) setMessage(error instanceof Error ? error.message : "Check the ledger before retrying.");
+    } finally { submitting.current = false; setSending(false); }
   }
-  return <Panel title="Request permission" description="Select a verified claim, then state the operation, source material, model environment, territory, and term. The receipt preserves that exact scope."><form onSubmit={submit} className="space-y-4"><select required value={selectedId} onChange={(event) => { setSelectedId(event.target.value); setScope((current) => ({ ...current, acceptedSafeguards: [], contentConfirmed: false })); }} className="w-full rounded-xl border border-slate-300 px-3 py-2"><option value="">Select a verified work and authority</option>{claims.map((claim) => <option key={claim.id} value={claim.id}>{claim.workTitle || claim.workKey} — {claim.organization.name} ({claim.rightType}; {claim.workKey})</option>)}</select>{selected && <div className="rounded-xl bg-slate-50 p-4 text-sm"><div className="flex justify-between"><span>Published rule for {humanize(usage)}</span><Badge tone={selected.matrix.usage[usage] === "allowed" ? "green" : selected.matrix.usage[usage] === "blocked" ? "red" : "amber"}>{selected.matrix.usage[usage]}</Badge></div><p className="mt-2 text-slate-600">This claim covers {humanize(selected.rightType)} in {selected.territory}. Master, composition, lyrics, performance, voice, or likeness permission may still be required.</p></div>}<div className="grid gap-3 md:grid-cols-2"><select value={usage} onChange={(event) => setUsage(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2"><optgroup label="AI operations">{AI_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup><optgroup label="Other uses">{STANDARD_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup><optgroup label="Legacy compatibility">{LEGACY_AI_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup></select><input required value={territory} onChange={(event) => setTerritory(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" aria-label="Requested territory" placeholder="Country codes, e.g. US, CA; or worldwide" /><input required type="text" inputMode="numeric" pattern="\d{4}-\d{2}-\d{2}" aria-label="License start date" placeholder="Start date · YYYY-MM-DD" value={termStart} onChange={(event) => setTermStart(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" /><input required type="text" inputMode="numeric" pattern="\d{4}-\d{2}-\d{2}" aria-label="License end date" placeholder="End date · YYYY-MM-DD" value={termEnd} onChange={(event) => setTermEnd(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" /></div><RequestScopeFields usage={usage} value={scope} onChange={setScope} label={humanize} requiredSafeguards={requiredSafeguards} policy={selected && { restrictions: selected.matrix.restrictions }} /><button disabled={!requestScopeComplete(scope, usage, requiredSafeguards) || !selected || !termStart || !termEnd || selected.matrix.usage[usage] === "blocked"} className="rounded-xl bg-blue-700 px-5 py-2.5 font-medium text-white disabled:cursor-not-allowed disabled:opacity-40">Request permission</button>{message && <p className="text-sm text-slate-600">{message}</p>}</form></Panel>;
+  return <Panel title="Request permission" description="Select a verified claim, then state the operation, source material, model environment, territory, and term. The receipt preserves that exact scope."><form onSubmit={submit} className="space-y-4"><select required value={selectedId} onChange={(event) => { setSelectedId(event.target.value); setScope((current) => ({ ...current, acceptedSafeguards: [], contentConfirmed: false })); }} className="w-full rounded-xl border border-slate-300 px-3 py-2"><option value="">Select a verified work and authority</option>{claims.map((claim) => <option key={claim.id} value={claim.id}>{claim.workTitle || claim.workKey} — {claim.organization.name} ({claim.rightType}; {claim.workKey})</option>)}</select>{selected && <div className="rounded-xl bg-slate-50 p-4 text-sm"><div className="flex justify-between"><span>Published rule for {humanize(usage)}</span><Badge tone={selected.matrix.usage[usage] === "allowed" ? "green" : selected.matrix.usage[usage] === "blocked" ? "red" : "amber"}>{selected.matrix.usage[usage]}</Badge></div><p className="mt-2 text-slate-600">This claim covers {humanize(selected.rightType)} in {selected.territory}. Master, composition, lyrics, performance, voice, or likeness permission may still be required.</p></div>}<div className="grid gap-3 md:grid-cols-2"><select value={usage} onChange={(event) => setUsage(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2"><optgroup label="AI operations">{AI_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup><optgroup label="Other uses">{STANDARD_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup><optgroup label="Legacy compatibility">{LEGACY_AI_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup></select><input required value={territory} onChange={(event) => setTerritory(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" aria-label="Requested territory" placeholder="Country codes, e.g. US, CA; or worldwide" /><input required type="text" inputMode="numeric" pattern="\d{4}-\d{2}-\d{2}" aria-label="License start date" placeholder="Start date · YYYY-MM-DD" value={termStart} onChange={(event) => setTermStart(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" /><input required type="text" inputMode="numeric" pattern="\d{4}-\d{2}-\d{2}" aria-label="License end date" placeholder="End date · YYYY-MM-DD" value={termEnd} onChange={(event) => setTermEnd(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" /></div><RequestScopeFields usage={usage} value={scope} onChange={setScope} label={humanize} requiredSafeguards={requiredSafeguards} policy={selected && { restrictions: selected.matrix.restrictions }} /><button disabled={sending || !requestScopeComplete(scope, usage, requiredSafeguards) || !selected || !termStart || !termEnd || selected.matrix.usage[usage] === "blocked"} className="rounded-xl bg-blue-700 px-5 py-2.5 font-medium text-white disabled:cursor-not-allowed disabled:opacity-40">Request permission</button>{message && <p className="text-sm text-slate-600">{message}</p>}</form></Panel>;
 }
 
 function PermissionScope({ permission }: { permission: Permission }) {
@@ -1405,8 +1425,9 @@ export function SettlementLedgerCore({ session, permission }: { session: Session
 
   async function inspectReconciliation(receiptId: string) {
     try {
-      const receipt = await api<Record<string, any>>(`/v1/receipts/${receiptId}`, session);
-      const verification = await api<ReceiptInspection["verification"]>("/v1/receipts/verify", undefined, { method: "POST", body: JSON.stringify({ receipt }) });
+      const raw = await (await apiResponse(`/v1/receipts/${encodeURIComponent(receiptId)}`, session)).text();
+      const receipt = JSON.parse(raw);
+      const verification = await api<ReceiptInspection["verification"]>("/v1/receipts/verify", undefined, { method: "POST", body: `{"receipt":${raw}}` });
       setReconciliationInspections((current) => ({ ...current, [receiptId]: { receipt, verification } }));
     } catch (error) { setMessage(error instanceof Error ? error.message : "Reconciliation receipt verification failed."); }
   }

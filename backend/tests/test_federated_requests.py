@@ -16,8 +16,8 @@ from services import federation
 from services.federation import FederationConfig, Peer, PeerRejected
 from services.receipts import ReceiptSigner, canonical_json
 from test_api import app, client, SessionLocal, receipt_signer
-from test_federation import connected, preview_and_publish  # noqa: F401
-from test_sandbox_tour import approval, guest  # noqa: F401
+from test_federation import connected, preview_and_publish, public_search  # noqa: F401
+from test_sandbox_tour import approval, artist_approval, guest  # noqa: F401
 
 ORIGIN = "https://node.example.test"
 SOURCE = Peer("label", ORIGIN, receipt_signer.node_id, receipt_signer.public_key_b64)
@@ -76,6 +76,9 @@ def test_cross_node_request_is_decided_by_the_source_and_returns_a_verifiable_re
         assert permission.provenance["federation"]["publicationId"] == publication["id"]
         actors = {row.actor_type for row in db.query(AuditEventRecord).filter_by(resource_id=permission.id)}
         assert "federated_peer" in actors
+    blocked = client.post(f"/v1/permission-requests/{sent['remotePermissionId']}/decide", headers=headers, json=approval())
+    assert blocked.status_code == 409 and "artistConsent" in blocked.json()["detail"]
+    artist_approval(headers, side, sent["remotePermissionId"])
     decision = client.post(f"/v1/permission-requests/{sent['remotePermissionId']}/decide", headers=headers, json=approval())
     assert decision.status_code == 200, decision.text
     refreshed = client.post(f"/v1/federation/permission-requests/{sent['id']}/refresh", headers=headers)
@@ -89,6 +92,24 @@ def test_cross_node_request_is_decided_by_the_source_and_returns_a_verifiable_re
     listed = client.get(f"/v1/organizations/{tour['requester']['id']}/federation/permission-requests", headers=headers).json()
     assert [row["id"] for row in listed["requests"]] == [sent["id"]]
     assert listed["requests"][0]["createdAt"].endswith("Z") and listed["requests"][0]["refreshedAt"].endswith("Z")
+
+
+def test_refusal_removes_public_terms_and_blocks_inflight_and_new_requests(network):
+    headers, _, side, publication, request = network
+    sent = send(headers, request)
+    artist_approval(headers, side, sent["remotePermissionId"])
+    choices = {**side["artistConsent"]["choices"], "ai_grounded_generation": "refuse"}
+    result = client.put(f"/v1/artist/clients/{side['artistClientId']}/consent", headers=headers,
+                        json={"choices": choices, "expected_version": 0})
+    assert result.status_code == 200 and result.json()["policyConflicts"]
+    assert not public_search(side["label"])[1]["payload"]["entries"]
+    assert client.get(f"/v1/public/catalog/publications/{publication['id']}").status_code == 404
+    preview = client.post(f"/v1/organizations/{side['orgId']}/catalog/publications/preview", headers=headers,
+                          json={"authority_claim_id": side["authority"]["id"]})
+    assert preview.status_code == 409
+    blocked = client.post(f"/v1/permission-requests/{sent['remotePermissionId']}/decide", headers=headers, json=approval())
+    assert blocked.status_code == 409 and blocked.json()["detail"]["artistConsent"]["choice"] == "refuse"
+    assert client.post("/v1/federation/permission-requests", headers=headers, json=request).status_code == 409
 
 
 def test_rejection_reaches_the_requester_as_a_signed_status(network):
@@ -157,8 +178,9 @@ def test_status_queries_name_an_existing_request_from_the_asking_peer(network):
 
 
 def test_requester_rejects_receipts_signed_by_another_key(network):
-    headers, _, _, _, request = network
+    headers, _, side, _, request = network
     sent = send(headers, request)
+    artist_approval(headers, side, sent["remotePermissionId"])
     client.post(f"/v1/permission-requests/{sent['remotePermissionId']}/decide", headers=headers, json=approval())
     status = client.post(f"/v1/federation/permission-requests/{sent['id']}/refresh", headers=headers).json()["statusStatement"]
     payload = copy.deepcopy(status["payload"])
@@ -221,6 +243,7 @@ def test_a_pinned_next_key_lets_a_peer_rotate_without_reconfiguration():
 
 def test_receipt_verification_requires_a_signer_this_node_recognizes(network):
     headers, _, side, _, _ = network
+    artist_approval(headers, side)
     approved = client.post(f"/v1/permission-requests/{side['permissionId']}/decide", headers=headers, json=approval())
     receipt = approved.json()["receipt"]
     own = client.post("/v1/receipts/verify", json={"receipt": receipt}).json()
@@ -297,8 +320,9 @@ def test_a_transient_source_failure_stays_retryable(network, monkeypatch):
 
 def test_retired_keys_keep_old_receipts_verifiable_after_rotation(network, monkeypatch):
     from test_api import settings
-    headers, _, _, _, request = network
+    headers, _, side, _, request = network
     sent = send(headers, request)
+    artist_approval(headers, side, sent["remotePermissionId"])
     client.post(f"/v1/permission-requests/{sent['remotePermissionId']}/decide", headers=headers, json=approval())
     receipt = client.post(f"/v1/federation/permission-requests/{sent['id']}/refresh", headers=headers).json()["receipts"][0]
     successor = ReceiptSigner(node_id=receipt_signer.node_id, private_key_b64=None, app_env="test")

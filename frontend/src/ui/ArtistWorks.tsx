@@ -8,7 +8,9 @@ type Consent = { required: boolean; version: number; choices: Record<string, str
   statement: unknown };
 type Work = { workKey: string; title: string; itemType: string; isrc: string | null; iswc: string | null; artist: string | null;
   policy: { version: number; usage: Record<string, string | null> } | null };
-type WorkRequest = { id: string; workKey: string; intendedUsage: string; status: string; territory: string; termStart: string | null;
+type ArtistScope = { inputAssets?: string[]; modelScope?: string; sourceDurationSeconds?: number; outputDurationSeconds?: number;
+  sourceRetentionDays?: number; embeddingRetentionDays?: number; lyricCharacters?: number; acceptedSafeguards?: string[] };
+type WorkRequest = { id: string; workKey: string; aiUse?: ArtistScope; intendedUsage: string; status: string; territory: string; termStart: string | null;
   termEnd: string | null; requester: string | null; myDecision: "approved" | "declined" | null; needsMyDecision: boolean };
 type ClientView = { client: { id: string; name: string; orgId: string; orgName: string }; consent: Consent; works: Work[]; requests: WorkRequest[] };
 type SavedConsent = { version: number; flaggedGrants: string[]; policyConflicts: { workKey: string; uses: string[] }[] };
@@ -86,6 +88,7 @@ export function ArtistWorks({ apiBase = "", sessionId, access }: { apiBase?: str
 
   function refreshAfterWrite(current: number, written?: string, resetForm = true) {
     return load(current, resetForm).catch(caught => {
+      if (current === generation.current) setView(null);
       if (current === generation.current) setLoadError(`${written ? `${written} ` : ""}This page could not refresh: ${errorText(caught)}`);
     });
   }
@@ -121,6 +124,7 @@ export function ArtistWorks({ apiBase = "", sessionId, access }: { apiBase?: str
           const latest = await load(current);
           if (latest) setSaveError(`These choices changed after this page loaded. The form now shows the latest version (version ${latest.consent.version}). Review it and save again.`);
         } catch (reload) {
+          if (current === generation.current) setView(null);
           if (current === generation.current) setSaveError(`These choices changed after this page loaded, and the latest version could not be loaded: ${errorText(reload)}`);
         }
         return;
@@ -170,7 +174,7 @@ export function ArtistWorks({ apiBase = "", sessionId, access }: { apiBase?: str
         {required ? `${orgName} treats your choices as binding. A use you refuse is blocked, and a request for a use you set to Ask me each time waits for your answer before it can be granted.`
           : `${orgName} treats your choices as guidance. They see what you choose and decide each request themselves.`}</p>}
     </section>
-    {loadError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{loadError}</p>}
+    {loadError && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-800"><span role="alert">{loadError}</span> <button type="button" disabled={busy} onClick={() => void hold(async current => { await refreshAfterWrite(current); })}>Reload works</button></p>}
     {!view && !loadError && <p className="text-sm text-slate-500">Loading your works…</p>}
     {view && <>
       <section id="artist-works-list" aria-labelledby="artist-works-list-title" className="artist-works-list rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -239,10 +243,20 @@ export function ArtistWorks({ apiBase = "", sessionId, access }: { apiBase?: str
             <span className={`rounded-full px-2 py-1 text-xs font-medium ${requestTone(item.status)}`}>{REQUEST_STATUS[item.status] || item.status.replace(/_/g, " ")}</span>
           </div>
           <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt className="text-slate-500">Catalog identifier</dt><dd className="break-all">{item.workKey}</dd></div>
+            <div><dt className="text-slate-500">Request</dt><dd className="break-all">{item.id}</dd></div>
             <div><dt className="text-slate-500">Use</dt><dd className="text-slate-900">{label(item.intendedUsage)}</dd></div>
             <div><dt className="text-slate-500">Requested by</dt><dd className="text-slate-900">{item.requester || "Not named"}</dd></div>
             <div><dt className="text-slate-500">Term</dt><dd className="text-slate-900">{termText(item.termStart, item.termEnd)}</dd></div>
             <div><dt className="text-slate-500">Territory</dt><dd className="text-slate-900">{item.territory}</dd></div>
+            {item.aiUse && <>
+              <div><dt className="text-slate-500">Inputs</dt><dd>{item.aiUse.inputAssets?.map(label).join(", ") || "Not declared"}</dd></div>
+              <div><dt className="text-slate-500">Model</dt><dd>{item.aiUse.modelScope ? label(item.aiUse.modelScope) : "Not declared"}</dd></div>
+              <div><dt className="text-slate-500">Source / output (seconds)</dt><dd>{item.aiUse.sourceDurationSeconds ?? "Not declared"} / {item.aiUse.outputDurationSeconds ?? "Not declared"}</dd></div>
+              <div><dt className="text-slate-500">Source / embedding retention (days)</dt><dd>{item.aiUse.sourceRetentionDays ?? "Not declared"} / {item.aiUse.embeddingRetentionDays ?? "Not declared"}</dd></div>
+              <div><dt className="text-slate-500">Lyric characters</dt><dd>{item.aiUse.lyricCharacters ?? "Not declared"}</dd></div>
+              <div><dt className="text-slate-500">Accepted safeguards</dt><dd>{item.aiUse.acceptedSafeguards?.map(label).join(", ") || "None declared"}</dd></div>
+            </>}
           </dl>
           {item.myDecision && <p className="mt-3 text-sm font-medium text-slate-800">{item.myDecision === "approved" ? "You approved this request." : "You declined this request."}</p>}
           {item.needsMyDecision && <div className="artist-request-answer mt-4 space-y-3 border-t border-slate-200 pt-4">

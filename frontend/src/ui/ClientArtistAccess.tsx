@@ -28,6 +28,7 @@ export function ClientArtistAccess({ apiBase = "", sessionId, organizationId, cl
   const [changeReason, setChangeReason] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const busyRef = React.useRef(false);
+  const readSequence = React.useRef(0);
   const alive = React.useRef(true);
   React.useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const root = `/v1/organizations/${encodeURIComponent(organizationId)}/catalog/clients/${encodeURIComponent(client.id)}`;
@@ -35,14 +36,15 @@ export function ClientArtistAccess({ apiBase = "", sessionId, organizationId, cl
   const bindingHintId = `artist-invite-binding-hint-${client.id}`;
 
   async function reload() {
+    const sequence = ++readSequence.current;
     try {
       const data = await sessionRequest<Summary>(apiBase, sessionId, `${root}/artist-consent`);
-      if (!alive.current) return;
+      if (!alive.current || sequence !== readSequence.current) return;
       setSummary(data); setLoadError("");
       // An invitation also sets the requirement for the whole client, so start from its current setting once one exists.
       setBinding(data.access.length ? data.consentRequired : true);
     } catch (caught) {
-      if (alive.current) setLoadError(errorText(caught));
+      if (alive.current && sequence === readSequence.current) { setSummary(null); setLoadError(errorText(caught)); }
     }
   }
 
@@ -141,7 +143,7 @@ export function ClientArtistAccess({ apiBase = "", sessionId, organizationId, cl
         </div>
         <div>
           <label htmlFor={`artist-invite-binding-${client.id}`} className="flex items-center gap-2 text-sm font-medium text-slate-800">
-            <input id={`artist-invite-binding-${client.id}`} type="checkbox" checked={binding} disabled={busy} aria-describedby={bindingHintId} onChange={event => setBinding(event.target.checked)} />
+            <input id={`artist-invite-binding-${client.id}`} type="checkbox" checked={binding} disabled={busy || summary.access.length > 0} aria-describedby={bindingHintId} onChange={event => setBinding(event.target.checked)} />
             Their choices are binding</label>
           <p id={bindingHintId} className="mt-1 text-xs text-slate-500">{`A use they refuse is blocked, and a use set to Ask me each time waits for their answer before you can grant it. Unchecked, their choices are guidance. This setting covers everyone you invite for ${client.name}.`}</p>
         </div>

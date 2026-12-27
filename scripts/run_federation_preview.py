@@ -148,6 +148,8 @@ def verify(nodes, fixtures, children, origins, signers):
 
 
 def main(argv=None):
+    if not __debug__:
+        raise RuntimeError("Run the proof without Python optimization; assertions are required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path, default=Path.home() / ".cache/clef/federation-preview")
     parser.add_argument("--label-web-port", type=port, default=16484)
