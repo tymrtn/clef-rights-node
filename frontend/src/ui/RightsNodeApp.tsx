@@ -6,6 +6,8 @@ import { isPrivacyAdministrator, PrivacyPanel, privacyScopeKey } from "./Privacy
 import { SandboxTour } from "./SandboxTour";
 import { ConnectedCatalogs } from "./ConnectedCatalogs";
 import { AuthorityWithdrawal } from "./AuthorityWithdrawal";
+import { ArtistWorks, type ArtistAccess } from "./ArtistWorks";
+import { ClientArtistAccess } from "./ClientArtistAccess";
 import { AI_INPUT_KEYS, AI_MODEL_SCOPE_KEYS, AI_SAFEGUARD_KEYS, AI_USAGE_KEYS, ALL_AI_USAGE_KEYS, LEGACY_AI_USAGE_KEYS, RESTRICTION_KEYS, RequestScopeFields, initialRequestScope, isAiUsageKey, requestScopeComplete, requestScopeContext } from "./RequestScope";
 
 export { isAiUsageKey };
@@ -442,7 +444,7 @@ export function catalogSelectionFromMlcResult(result: Record<string, unknown>): 
   return { workKey: `mlc:${songCode}`, workTitle, artistName };
 }
 
-async function api<T>(path: string, session?: SessionCredential, init: RequestInit = {}): Promise<T> {
+async function apiResponse(path: string, session?: SessionCredential, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (session) headers.set("X-Session-Id", session.id);
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -457,13 +459,19 @@ async function api<T>(path: string, session?: SessionCredential, init: RequestIn
     }
     throw new ApiError(response.status, message);
   }
+  return response;
+}
+
+async function api<T>(path: string, session?: SessionCredential, init: RequestInit = {}): Promise<T> {
+  const response = await apiResponse(path, session, init);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
 export async function downloadPrivateReceipt(receiptId: string, session: SessionCredential): Promise<void> {
-  const receipt = await api<Record<string, unknown>>(`/v1/receipts/${encodeURIComponent(receiptId)}`, session);
-  const url = URL.createObjectURL(new Blob([JSON.stringify(receipt, null, 2)], { type: "application/json" }));
+  // A JavaScript number round-trip can change signed numeric fields.
+  const response = await apiResponse(`/v1/receipts/${encodeURIComponent(receiptId)}`, session);
+  const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;
   link.download = `clef-receipt-${receiptId.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`;
@@ -762,6 +770,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
     return saved ? { usage: saved.matrix.usage, restrictions: saved.matrix.restrictions, aiPolicy: saved.aiPolicy } : fallback;
   }, [organization.profile]);
   const [policies, setPolicies] = React.useState<Policy[]>([]);
+  const [metadata, setMetadata] = React.useState<Record<string, unknown>>({});
   const [catalogAssets, setCatalogAssets] = React.useState<CatalogAsset[]>([]);
   const [workKey, setWorkKey] = React.useState("");
   const [workTitle, setWorkTitle] = React.useState("");
@@ -783,6 +792,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
   React.useEffect(() => void load().catch((error) => setMessage(error.message)), [load]);
 
   function edit(policy: Policy) {
+    setMetadata(policy.contract?.metadata || {});
     setWorkKey(policy.workKey);
     setWorkTitle(policy.contract?.metadata?.workTitle || "");
     setArtistName(policy.artistName);
@@ -794,6 +804,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
   }
 
   function reset() {
+    setMetadata({});
     setWorkKey("");
     setWorkTitle("");
     setArtistName("");
@@ -812,7 +823,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
         body: JSON.stringify({
           artist_name: artistName,
           expected_version: version,
-          contract: { policyVersion: "clef.rights-policy.v2", matrix: { usage, restrictions }, aiPolicy, metadata: { workTitle } },
+          contract: { policyVersion: "clef.rights-policy.v2", matrix: { usage, restrictions }, aiPolicy, metadata: { ...metadata, workTitle } },
         }),
       });
       setMessage("Policy published as a new immutable version.");
@@ -826,7 +837,7 @@ function Policies({ session, organization }: { session: SessionCredential; organ
   return (
     <div className="grid gap-6 xl:grid-cols-[1.25fr_.75fr]">
       <Panel title={version ? `Edit policy v${version}` : "Publish a rights policy"} description="Declare every use and restriction. Omitted categories are blocked, and each publication creates an immutable version.">
-          {!version && <MlcCatalogSearch session={session} organization={organization} onSelect={(selection) => { setWorkKey(selection.workKey); setWorkTitle(selection.workTitle); if (selection.artistName) setArtistName(selection.artistName); }} />}
+          {!version && <MlcCatalogSearch session={session} organization={organization} onSelect={(selection) => { setWorkKey(selection.workKey); setWorkTitle(selection.workTitle); setArtistName(selection.artistName); }} />}
         <form onSubmit={save} className="mt-6 space-y-6">
           {!version && catalogAssets.length > 0 && <label className="block text-sm font-medium text-slate-800">Start from the managed catalog<select value="" onChange={(event) => { const asset = catalogAssets.find((item) => item.id === event.target.value); if (asset) { setWorkKey(asset.workKey); setWorkTitle(asset.title); setArtistName(asset.artist || ""); } }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2"><option value="">Choose a catalog work or enter one below</option>{catalogAssets.map((asset) => <option key={asset.id} value={asset.id}>{asset.title} — {asset.artist || "Artist not supplied"} ({asset.workKey}; v{asset.version})</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-500">Catalog selection fills metadata only. Publishing a policy still does not prove authority.</span></label>}
           <div className="grid gap-3 sm:grid-cols-3">
@@ -993,6 +1004,8 @@ export function Catalog({ session, organization }: { session: SessionCredential;
     finally { endWrite(); }
   }
 
+  const canInviteArtists = ORG_DECISION_ROLES.has(organization.role);
+  const workTitle = (workKey: string) => assets.find((asset) => asset.workKey === workKey)?.title || workKey;
   return <div className="space-y-6">
     <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-sm text-slate-700"><strong className="text-slate-950">Bring your catalog and the evidence behind its rights into one workflow.</strong><p className="mt-1">Import identifiers and metadata, publish the creator’s conditions, and submit the mandate for each right and territory. Verified authority enables scoped approvals.</p></section>
     <div className="grid gap-6 xl:grid-cols-2">
@@ -1008,7 +1021,7 @@ export function Catalog({ session, organization }: { session: SessionCredential;
             <input type="email" value={clientEmail} onChange={(event) => setClientEmail(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-normal" placeholder="artist@example.com" />
           </label>
           <button disabled={busy} className="rounded-xl bg-slate-950 px-4 py-2.5 font-medium text-white sm:col-span-2 disabled:opacity-40">Create managed client</button>
-        </form><div className="mt-4 space-y-2">{clients.length === 0 && <p className="text-sm text-slate-500">No managed clients yet. Create these before importing rows that use client_reference.</p>}{clients.map((client) => <div key={client.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 text-sm"><div><strong>{client.name}</strong><p className="text-xs text-slate-500">{client.externalReference}{client.contactEmail ? ` · ${client.contactEmail}` : ""}</p></div><Badge>managed client</Badge></div>)}</div></Panel>
+        </form><div className="mt-4 space-y-2">{clients.length === 0 && <p className="text-sm text-slate-500">No managed clients yet. Create these before importing rows that use client_reference.</p>}{clients.map((client) => <div key={client.id} className="rounded-lg border border-slate-200 p-3 text-sm"><div className="flex items-center justify-between"><div><strong>{client.name}</strong><p className="text-xs text-slate-500">{client.externalReference}{client.contactEmail ? ` · ${client.contactEmail}` : ""}</p></div><Badge>managed client</Badge></div>{canInviteArtists && <ClientArtistAccess key={`${session.id}:${organization.id}:${client.id}`} apiBase={API_BASE} sessionId={session.id} organizationId={organization.id} client={client} workTitle={workTitle} />}</div>)}</div></Panel>
       <Panel title="2. Preview a catalog CSV" description="The preview checks identifiers, client references, duplicate rows and conflicts. Review the results, then confirm which records to add."><div className="flex flex-wrap gap-2"><button type="button" onClick={downloadTemplate} className="rounded-lg border border-blue-300 px-3 py-2 text-sm font-medium text-blue-800">Download CSV template</button><Badge tone="blue">10,000 rows maximum</Badge><Badge>10 MB maximum</Badge></div><form onSubmit={previewImport} className="mt-4 space-y-3"><input aria-label="Catalog CSV" type="file" accept=".csv,text/csv" required onChange={(event) => setFile(event.target.files?.[0] || null)} className="block w-full rounded-xl border border-slate-300 bg-white p-3 text-sm" /><button disabled={!file || busy} className="rounded-xl bg-blue-700 px-4 py-2.5 font-medium text-white disabled:opacity-40">Upload and preview</button></form><div className="mt-5"><h3 className="text-sm font-medium text-slate-900">Recent imports</h3><div className="mt-2 space-y-2">{imports.length === 0 && <p className="text-sm text-slate-500">No catalog files have been staged.</p>}{imports.slice(0, 5).map((item) => <button key={item.id} disabled={busy} onClick={() => void loadBatch(item.id).catch(error => setMessage(error.message))} className="flex w-full items-center justify-between rounded-lg border border-slate-200 p-3 text-left text-sm"><span><strong>{item.filename}</strong><span className="ml-2 text-xs text-slate-500">{item.summary.total} rows</span></span><Badge tone={item.status === "committed" ? "green" : item.summary.unresolved ? "amber" : "blue"}>{item.status}</Badge></button>)}</div></div></Panel>
     </div>
     {!batch && <Panel title="3. Review and commit" description="After upload, inspect every row here. Invalid rows must be corrected; catalog conflicts require a written skip or immutable-version decision before commit."><p className="text-sm text-slate-500">No preview selected. Upload a CSV above or reopen a recent import.</p></Panel>}
@@ -1106,20 +1119,31 @@ export function RequestPermission({ session, organization }: { session: SessionC
   const [termStart, setTermStart] = React.useState("");
   const [termEnd, setTermEnd] = React.useState("");
   const [scope, setScope] = React.useState(initialRequestScope);
+  const [sending, setSending] = React.useState(false);
+  const submitting = React.useRef(false);
+  const currentDraft = JSON.stringify([organization.id, selectedId, usage, territory, termStart, termEnd, scope]);
+  const draft = React.useRef(currentDraft);
+  draft.current = currentDraft;
   const [message, setMessage] = React.useState("");
+  React.useEffect(() => setMessage(""), [currentDraft]);
   React.useEffect(() => void api<{ claims: DirectoryClaim[] }>("/v1/directory/authority-claims", session).then((data) => setClaims(data.claims)).catch((error) => setMessage(error.message)), [session]);
   const selected = claims.find((claim) => claim.id === selectedId);
   const requiredSafeguards = selected ? AI_SAFEGUARD_KEYS.filter((key) => selected.aiPolicy?.safeguards?.[key]) : [];
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!scope.contentConfirmed) { setMessage("Confirm the content categories before submitting."); return; }
-    if (!selected) return;
+    if (!selected || submitting.current) return;
+    submitting.current = true;
+    setSending(true);
+    setMessage("");
     try {
       const response = await api<{ status: string }>("/v1/permission-requests", session, { method: "POST", body: JSON.stringify({ requester_org_id: organization.id, authority_claim_id: selected.id, intended_usage: usage, territory, term_start: termStart || null, term_end: termEnd || null, context: requestScopeContext(scope, usage), provenance: {} }) });
-      setMessage(response.status === "approved" ? "Approved automatically under the published policy; a signed receipt was issued." : "Request sent to the verified rights authority.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Request failed."); }
+      if (currentDraft === draft.current) setMessage(response.status === "approved" ? `Approved automatically for ${selected.workKey}. Check the receipt and current status in the ledger.` : "Request sent to the verified rights authority.");
+    } catch (error) {
+      if (currentDraft === draft.current) setMessage(error instanceof Error ? error.message : "Check the ledger before retrying.");
+    } finally { submitting.current = false; setSending(false); }
   }
-  return <Panel title="Request permission" description="Select a verified claim, then state the operation, source material, model environment, territory, and term. The receipt preserves that exact scope."><form onSubmit={submit} className="space-y-4"><select required value={selectedId} onChange={(event) => { setSelectedId(event.target.value); setScope((current) => ({ ...current, acceptedSafeguards: [], contentConfirmed: false })); }} className="w-full rounded-xl border border-slate-300 px-3 py-2"><option value="">Select a verified work and authority</option>{claims.map((claim) => <option key={claim.id} value={claim.id}>{claim.workTitle || claim.workKey} — {claim.organization.name} ({claim.rightType}; {claim.workKey})</option>)}</select>{selected && <div className="rounded-xl bg-slate-50 p-4 text-sm"><div className="flex justify-between"><span>Published rule for {humanize(usage)}</span><Badge tone={selected.matrix.usage[usage] === "allowed" ? "green" : selected.matrix.usage[usage] === "blocked" ? "red" : "amber"}>{selected.matrix.usage[usage]}</Badge></div><p className="mt-2 text-slate-600">This claim covers {humanize(selected.rightType)} in {selected.territory}. Master, composition, lyrics, performance, voice, or likeness permission may still be required.</p></div>}<div className="grid gap-3 md:grid-cols-2"><select value={usage} onChange={(event) => setUsage(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2"><optgroup label="AI operations">{AI_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup><optgroup label="Other uses">{STANDARD_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup><optgroup label="Legacy compatibility">{LEGACY_AI_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup></select><input required value={territory} onChange={(event) => setTerritory(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" aria-label="Requested territory" placeholder="Country codes, e.g. US, CA; or worldwide" /><input required type="text" inputMode="numeric" pattern="\d{4}-\d{2}-\d{2}" aria-label="License start date" placeholder="Start date · YYYY-MM-DD" value={termStart} onChange={(event) => setTermStart(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" /><input required type="text" inputMode="numeric" pattern="\d{4}-\d{2}-\d{2}" aria-label="License end date" placeholder="End date · YYYY-MM-DD" value={termEnd} onChange={(event) => setTermEnd(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" /></div><RequestScopeFields usage={usage} value={scope} onChange={setScope} label={humanize} requiredSafeguards={requiredSafeguards} policy={selected && { restrictions: selected.matrix.restrictions }} /><button disabled={!requestScopeComplete(scope, usage, requiredSafeguards) || !selected || !termStart || !termEnd || selected.matrix.usage[usage] === "blocked"} className="rounded-xl bg-blue-700 px-5 py-2.5 font-medium text-white disabled:cursor-not-allowed disabled:opacity-40">Request permission</button>{message && <p className="text-sm text-slate-600">{message}</p>}</form></Panel>;
+  return <Panel title="Request permission" description="Select a verified claim, then state the operation, source material, model environment, territory, and term. The receipt preserves that exact scope."><form onSubmit={submit} className="space-y-4"><select required value={selectedId} onChange={(event) => { setSelectedId(event.target.value); setScope((current) => ({ ...current, acceptedSafeguards: [], contentConfirmed: false })); }} className="w-full rounded-xl border border-slate-300 px-3 py-2"><option value="">Select a verified work and authority</option>{claims.map((claim) => <option key={claim.id} value={claim.id}>{claim.workTitle || claim.workKey} — {claim.organization.name} ({claim.rightType}; {claim.workKey})</option>)}</select>{selected && <div className="rounded-xl bg-slate-50 p-4 text-sm"><div className="flex justify-between"><span>Published rule for {humanize(usage)}</span><Badge tone={selected.matrix.usage[usage] === "allowed" ? "green" : selected.matrix.usage[usage] === "blocked" ? "red" : "amber"}>{selected.matrix.usage[usage]}</Badge></div><p className="mt-2 text-slate-600">This claim covers {humanize(selected.rightType)} in {selected.territory}. Master, composition, lyrics, performance, voice, or likeness permission may still be required.</p></div>}<div className="grid gap-3 md:grid-cols-2"><select value={usage} onChange={(event) => setUsage(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2"><optgroup label="AI operations">{AI_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup><optgroup label="Other uses">{STANDARD_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup><optgroup label="Legacy compatibility">{LEGACY_AI_USAGE_KEYS.map((item) => <option key={item} value={item}>{humanize(item)}</option>)}</optgroup></select><input required value={territory} onChange={(event) => setTerritory(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" aria-label="Requested territory" placeholder="Country codes, e.g. US, CA; or worldwide" /><input required type="text" inputMode="numeric" pattern="\d{4}-\d{2}-\d{2}" aria-label="License start date" placeholder="Start date · YYYY-MM-DD" value={termStart} onChange={(event) => setTermStart(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" /><input required type="text" inputMode="numeric" pattern="\d{4}-\d{2}-\d{2}" aria-label="License end date" placeholder="End date · YYYY-MM-DD" value={termEnd} onChange={(event) => setTermEnd(event.target.value)} className="rounded-xl border border-slate-300 px-3 py-2" /></div><RequestScopeFields usage={usage} value={scope} onChange={setScope} label={humanize} requiredSafeguards={requiredSafeguards} policy={selected && { restrictions: selected.matrix.restrictions }} /><button disabled={sending || !requestScopeComplete(scope, usage, requiredSafeguards) || !selected || !termStart || !termEnd || selected.matrix.usage[usage] === "blocked"} className="rounded-xl bg-blue-700 px-5 py-2.5 font-medium text-white disabled:cursor-not-allowed disabled:opacity-40">Request permission</button>{message && <p className="text-sm text-slate-600">{message}</p>}</form></Panel>;
 }
 
 function PermissionScope({ permission }: { permission: Permission }) {
@@ -1401,8 +1425,9 @@ export function SettlementLedgerCore({ session, permission }: { session: Session
 
   async function inspectReconciliation(receiptId: string) {
     try {
-      const receipt = await api<Record<string, any>>(`/v1/receipts/${receiptId}`, session);
-      const verification = await api<ReceiptInspection["verification"]>("/v1/receipts/verify", undefined, { method: "POST", body: JSON.stringify({ receipt }) });
+      const raw = await (await apiResponse(`/v1/receipts/${encodeURIComponent(receiptId)}`, session)).text();
+      const receipt = JSON.parse(raw);
+      const verification = await api<ReceiptInspection["verification"]>("/v1/receipts/verify", undefined, { method: "POST", body: `{"receipt":${raw}}` });
       setReconciliationInspections((current) => ({ ...current, [receiptId]: { receipt, verification } }));
     } catch (error) { setMessage(error instanceof Error ? error.message : "Reconciliation receipt verification failed."); }
   }
@@ -1867,6 +1892,10 @@ function OperatorOnlyConsole({ context, session, onSignOut, nodeInfo }: { contex
   return <div className="min-h-screen bg-slate-50"><DeploymentBanner nodeInfo={nodeInfo} /><header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4"><div><div className="text-xl font-semibold text-slate-950">Clef Rights Node</div><div className="text-xs text-slate-500">Node operations · evidence verification</div></div><div className="flex items-center gap-3"><span className="text-sm text-slate-600">{context.user.email}</span><button onClick={onSignOut} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Sign out</button></div></div></header><main className="mx-auto max-w-7xl space-y-6 px-6 py-8"><div className="mb-6"><Badge tone="blue">Node operator</Badge><p className="mt-2 max-w-2xl text-sm text-slate-600">Review evidence independently. An operator account does not need to create or join a rights-holding organization.</p></div><DeploymentReadinessPanel apiBase={API_BASE} sessionId={session.id} sourceCodeUrl={nodeInfo?.sourceCodeUrl} /><OperatorReview session={session} /><OperatorAudit session={session} /></main><LegalNotice nodeInfo={nodeInfo}>Verification records the evidence review performed by this node. It does not create ownership, expand a claimant&apos;s rights, or provide legal advice.</LegalNotice></div>;
 }
 
+function ArtistOnlyConsole({ context, session, access, onSignOut, nodeInfo }: { context: SessionContext; session: SessionCredential; access: ArtistAccess[]; onSignOut: () => void; nodeInfo: NodeInfo | null }) {
+  return <div className="min-h-screen bg-slate-50"><DeploymentBanner nodeInfo={nodeInfo} /><header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4"><div><div className="text-xl font-semibold text-slate-950">Clef Rights Node</div><div className="text-xs text-slate-500">Your works and your AI choices</div></div><div className="flex items-center gap-3"><span className="text-sm text-slate-600">{context.user.email}</span><button onClick={onSignOut} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Sign out</button></div></div></header><main id="artist-console" className="mx-auto max-w-7xl px-6 py-8"><ArtistWorks key={session.id} apiBase={API_BASE} sessionId={session.id} access={access} /></main><LegalNotice nodeInfo={nodeInfo}>This node signs and keeps each version of your choices and each answer you give.</LegalNotice></div>;
+}
+
 export function RightsNodeApp() {
   const [credential, setCredential] = React.useState<SessionCredential | null>(() => readSession());
   const credentialRef = React.useRef(credential?.id);
@@ -1878,8 +1907,9 @@ export function RightsNodeApp() {
   const [context, setContext] = React.useState<SessionContext | null>(null);
   const [loading, setLoading] = React.useState(Boolean(credential));
   const [error, setError] = React.useState("");
-  const [tab, setTab] = React.useState<"catalog" | "policies" | "authority" | "request" | "permissions" | "team" | "operations" | "operator" | "connected">("catalog");
+  const [tab, setTab] = React.useState<"catalog" | "policies" | "authority" | "request" | "permissions" | "team" | "operations" | "operator" | "connected" | "artist">("catalog");
   const [activeOrgId, setActiveOrgId] = React.useState(() => safeStorageGet("session", ORG_KEY) || "");
+  const [artistAccess, setArtistAccess] = React.useState<ArtistAccess[]>([]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -1893,9 +1923,14 @@ export function RightsNodeApp() {
     if (!credential) return;
     setLoading(true);
     try {
-      const data = await api<SessionContext>("/v1/session", credential);
+      // An invited artist usually has no organization, so their shared works decide where they land.
+      const [data, shared] = await Promise.all([
+        api<SessionContext>("/v1/session", credential),
+        api<{ access: ArtistAccess[] }>("/v1/artist/access", credential),
+      ]);
       if (credentialRef.current !== credential.id) return;
       setContext(data);
+      setArtistAccess(shared.access);
       setError("");
       if (!data.organizations.some((organization) => organization.id === activeOrgId)) {
         const next = data.organizations[0]?.id || "";
@@ -1913,7 +1948,7 @@ export function RightsNodeApp() {
 
   const authenticate = React.useCallback((session: SessionCredential) => {
     navigationGeneration.current++;
-    credentialRef.current = session.id; setContext(null); setCredential(session); setLoading(true);
+    credentialRef.current = session.id; setContext(null); setArtistAccess([]); setCredential(session); setLoading(true);
     setShowConsole(false); setShowSetup(false); setError("");
   }, []);
   async function signOut() {
@@ -1921,7 +1956,7 @@ export function RightsNodeApp() {
     navigationGeneration.current++;
     credentialRef.current = undefined;
     safeStorageRemove("session", SESSION_KEY); safeStorageRemove("session", ORG_KEY);
-    setCredential(null); setContext(null); setActiveOrgId(""); setShowConsole(false); setShowSetup(false);
+    setCredential(null); setContext(null); setArtistAccess([]); setActiveOrgId(""); setShowConsole(false); setShowSetup(false);
     if (previous) await api("/auth/session", previous, { method: "DELETE" }).catch(() => undefined);
   }
   async function restartTour() {
@@ -1953,13 +1988,15 @@ export function RightsNodeApp() {
     onConsole={(orgId, destination) => void openConsole(orgId, destination)}
     onSetup={() => { navigationGeneration.current++; setError(""); setShowSetup(true); setShowConsole(true); }} onSignOut={signOut} onRestart={restartTour}
     onDownload={(receiptId) => downloadPrivateReceipt(receiptId, credential)} /><LegalNotice nodeInfo={nodeInfo} />{error && <p role="alert" className="p-4 text-red-700">{error}</p>}</>;
+  if (!showSetup && requiresOrganizationSetup(context) && artistAccess.length > 0) return <ArtistOnlyConsole context={context} session={credential} access={artistAccess} onSignOut={signOut} nodeInfo={nodeInfo} />;
   if (showSetup || requiresOrganizationSetup(context)) return <div className="min-h-screen bg-slate-50"><DeploymentBanner nodeInfo={nodeInfo} />{tourAvailable && <button className="m-6 text-blue-700 underline" onClick={() => { setShowSetup(false); setShowConsole(false); }}>← Return to the example catalog</button>}<OrganizationSetup session={credential} onCreated={() => { setShowSetup(false); void refresh(); }} /><LegalNotice nodeInfo={nodeInfo} /></div>;
   if (context.organizations.length === 0) return <OperatorOnlyConsole context={context} session={credential} onSignOut={signOut} nodeInfo={nodeInfo} />;
   const active = context.organizations.find((organization) => organization.id === activeOrgId) || context.organizations[0];
   const canManageRights = canOrganizationManageRights(active);
   const canAdministerSetup = ORG_DECISION_ROLES.has(active.role);
   const canAdministerPrivacy = isPrivacyAdministrator(active.role);
-  const tabs = [...(nodeInfo?.federationEnabled ? [{ id: "connected" as const, label: "Connected catalogs" }] : []), ...(canManageRights ? [{ id: "catalog" as const, label: "Catalog" }, { id: "policies" as const, label: "Policies" }, { id: "authority" as const, label: "Authority" }] : []), { id: "request" as const, label: "Request permission" }, { id: "permissions" as const, label: "Permission ledger" }, { id: "team" as const, label: "Team" }, { id: "operations" as const, label: "Operations" }, ...(context.user.nodeRole === "admin" ? [{ id: "operator" as const, label: "Operator review" }] : [])] as const;
-  const visibleTab = !canManageRights && (tab === "catalog" || tab === "policies" || tab === "authority") ? "request" : tab;
-  return <div className="min-h-screen bg-slate-50"><DeploymentBanner nodeInfo={nodeInfo} /><header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4"><div><div className="text-xl font-semibold text-slate-950">Clef Rights Node</div><div className="text-xs text-slate-500">Your catalog, creator conditions and licensing decisions</div></div><div className="flex min-w-0 max-w-full flex-wrap items-center gap-3"><select aria-label="Active organization" value={active.id} onChange={(event) => { setActiveOrgId(event.target.value); safeStorageSet("session", ORG_KEY, event.target.value); }} className="min-w-0 max-w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{context.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name} · {organization.role}</option>)}</select>{tourAvailable && <button onClick={() => setShowConsole(false)} className="rounded-lg border border-blue-300 px-3 py-2 text-sm text-blue-700">Return to walkthrough</button>}<span className="hidden text-sm text-slate-600 sm:inline">{context.user.email}</span><button onClick={signOut} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Sign out</button></div></div></header><main key={organizationConsoleScopeKey(active.id)} className="mx-auto max-w-7xl px-6 py-8"><div className="mb-6 flex flex-wrap gap-2">{tabs.map((item) => <button key={item.id} onClick={() => setTab(item.id)} className={`rounded-xl px-4 py-2 text-sm font-medium ${visibleTab === item.id ? "bg-slate-950 text-white" : "bg-white text-slate-700 shadow-sm"}`}>{item.label}</button>)}</div>{error && <div className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</div>}{visibleTab === "connected" && nodeInfo?.federationEnabled && <ConnectedCatalogs key={`${credential.id}:${active.id}`} apiBase={API_BASE} sessionId={credential.id} organizationId={active.id} organizations={context.organizations} canPublish={canAdministerPrivacy && canManageRights && !isPublicSandbox(nodeInfo)} synthetic={isPublicSandbox(nodeInfo)} />}{visibleTab === "catalog" && <Catalog session={credential} organization={active} />}{visibleTab === "policies" && <Policies key={policyEditorScopeKey(active.id)} session={credential} organization={active} />}{visibleTab === "authority" && <Authority session={credential} organization={active} />}{visibleTab === "request" && <RequestPermission session={credential} organization={active} />}{visibleTab === "permissions" && <Permissions session={credential} organization={active} />}{visibleTab === "team" && <Team session={credential} organization={active} />}{visibleTab === "operations" && <div className="space-y-6">{canAdministerSetup && <OnboardingChecklist key={active.id} apiBase={API_BASE} sessionId={credential.id} organizationId={active.id} onNavigate={(action) => setTab(action as typeof tab)} />}{canAdministerPrivacy && <PrivacyPanel key={privacyScopeKey(active.id)} apiBase={API_BASE} sessionId={credential.id} organizationId={active.id} />}<Operations session={credential} organization={active} /></div>}{visibleTab === "operator" && <div className="space-y-6"><DeploymentReadinessPanel apiBase={API_BASE} sessionId={credential.id} sourceCodeUrl={nodeInfo?.sourceCodeUrl} /><OperatorReview session={credential} /><OperatorAudit session={credential} /></div>}</main><LegalNotice nodeInfo={nodeInfo}>Your organization supplies evidence of the rights it administers. Clef records its policies, reviewers’ decisions and agreed terms in verifiable receipts.</LegalNotice></div>;
+  const tabs = [...(nodeInfo?.federationEnabled ? [{ id: "connected" as const, label: "Connected catalogs" }] : []), ...(canManageRights ? [{ id: "catalog" as const, label: "Catalog" }, { id: "policies" as const, label: "Policies" }, { id: "authority" as const, label: "Authority" }] : []), { id: "request" as const, label: "Request permission" }, { id: "permissions" as const, label: "Permission ledger" }, { id: "team" as const, label: "Team" }, { id: "operations" as const, label: "Operations" }, ...(artistAccess.length ? [{ id: "artist" as const, label: "Your works" }] : []), ...(context.user.nodeRole === "admin" ? [{ id: "operator" as const, label: "Operator review" }] : [])] as const;
+  const visibleTab = !canManageRights && (tab === "catalog" || tab === "policies" || tab === "authority") ? "request"
+    : tab === "artist" && !artistAccess.length ? (canManageRights ? "catalog" : "request") : tab;
+  return <div className="min-h-screen bg-slate-50"><DeploymentBanner nodeInfo={nodeInfo} /><header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4"><div><div className="text-xl font-semibold text-slate-950">Clef Rights Node</div><div className="text-xs text-slate-500">Your catalog, creator conditions and licensing decisions</div></div><div className="flex min-w-0 max-w-full flex-wrap items-center gap-3"><select aria-label="Active organization" value={active.id} onChange={(event) => { setActiveOrgId(event.target.value); safeStorageSet("session", ORG_KEY, event.target.value); }} className="min-w-0 max-w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{context.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name} · {organization.role}</option>)}</select>{tourAvailable && <button onClick={() => setShowConsole(false)} className="rounded-lg border border-blue-300 px-3 py-2 text-sm text-blue-700">Return to walkthrough</button>}<span className="hidden text-sm text-slate-600 sm:inline">{context.user.email}</span><button onClick={signOut} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Sign out</button></div></div></header><main key={organizationConsoleScopeKey(active.id)} className="mx-auto max-w-7xl px-6 py-8"><div className="mb-6 flex flex-wrap gap-2">{tabs.map((item) => <button key={item.id} onClick={() => setTab(item.id)} className={`rounded-xl px-4 py-2 text-sm font-medium ${visibleTab === item.id ? "bg-slate-950 text-white" : "bg-white text-slate-700 shadow-sm"}`}>{item.label}</button>)}</div>{error && <div className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</div>}{visibleTab === "connected" && nodeInfo?.federationEnabled && <ConnectedCatalogs key={`${credential.id}:${active.id}`} apiBase={API_BASE} sessionId={credential.id} organizationId={active.id} organizations={context.organizations} canPublish={canAdministerPrivacy && canManageRights && !isPublicSandbox(nodeInfo)} synthetic={isPublicSandbox(nodeInfo)} />}{visibleTab === "catalog" && <Catalog session={credential} organization={active} />}{visibleTab === "policies" && <Policies key={policyEditorScopeKey(active.id)} session={credential} organization={active} />}{visibleTab === "authority" && <Authority session={credential} organization={active} />}{visibleTab === "request" && <RequestPermission session={credential} organization={active} />}{visibleTab === "permissions" && <Permissions session={credential} organization={active} />}{visibleTab === "team" && <Team session={credential} organization={active} />}{visibleTab === "operations" && <div className="space-y-6">{canAdministerSetup && <OnboardingChecklist key={active.id} apiBase={API_BASE} sessionId={credential.id} organizationId={active.id} onNavigate={(action) => setTab(action as typeof tab)} />}{canAdministerPrivacy && <PrivacyPanel key={privacyScopeKey(active.id)} apiBase={API_BASE} sessionId={credential.id} organizationId={active.id} />}<Operations session={credential} organization={active} /></div>}{visibleTab === "operator" && <div className="space-y-6"><DeploymentReadinessPanel apiBase={API_BASE} sessionId={credential.id} sourceCodeUrl={nodeInfo?.sourceCodeUrl} /><OperatorReview session={credential} /><OperatorAudit session={credential} /></div>}{visibleTab === "artist" && <ArtistWorks key={credential.id} apiBase={API_BASE} sessionId={credential.id} access={artistAccess} />}</main><LegalNotice nodeInfo={nodeInfo}>Your organization supplies evidence of the rights it administers. Clef records its policies, reviewers’ decisions and agreed terms in verifiable receipts.</LegalNotice></div>;
 }

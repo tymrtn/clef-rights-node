@@ -42,4 +42,6 @@ it("sends the declared content and AI scope for a local request once every gate 
       acceptedSafeguards: ["attribution"], sourceDurationSeconds: null, outputDurationSeconds: null, lyricCharacters: null,
       sourceRetentionDays: null, embeddingRetentionDays: null } } } }]);
   expect(JSON.stringify(view!.toJSON())).toContain("Request sent to the verified rights authority.");
+  act(() => view!.root.findByProps({ "aria-label": "License end date" }).props.onChange({ target: { value: "2027-12-01" } }));
+  expect(JSON.stringify(view!.toJSON())).not.toContain("Request sent to the verified rights authority.");
 });

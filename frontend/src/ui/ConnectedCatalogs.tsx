@@ -47,7 +47,7 @@ const labels: Record<string, string> = {
   limits: "Duration and retention", safeguards: "Required safeguards", published: "Published",
   needs_review: "Changed · review before sharing", withdrawn: "Withdrawn",
 };
-const label = (value: string) => labels[value] || value.replace(/_/g, " ");
+export const label = (value: string) => labels[value] || value.replace(/_/g, " ");
 const requestStatusText: Record<string, string> = {
   pending: "Waiting for the source's decision", approved: "Approved by the source, signed receipt received",
   rejected: "Declined by the source", unconfirmed: "Not confirmed — refresh to retry", sending: "Not confirmed — refresh to retry",
@@ -102,6 +102,8 @@ export function ConnectedCatalogs({ apiBase = "", sessionId, organizationId, org
   const busyRef = React.useRef(false);
   const sendingRef = React.useRef(false);
   const searchSequence = React.useRef(0);
+  const publicationSequence = React.useRef(0);
+  const sentSequence = React.useRef(0);
   const scope = `${sessionId}:${organizationId}`;
   const currentScope = React.useRef(scope); currentScope.current = scope;
   const alive = React.useRef(true);
@@ -122,11 +124,12 @@ export function ConnectedCatalogs({ apiBase = "", sessionId, organizationId, org
   }
 
   async function loadPublications() {
+    const sequence = ++publicationSequence.current;
     const [claimData, publicationData] = await Promise.all([
       api<{ claims: Claim[] }>(`/v1/organizations/${encodeURIComponent(organizationId)}/authority-claims`),
       api<{ publications: Publication[]; nextCursor?: string | null }>(root),
     ]);
-    if (alive.current && currentScope.current === scope) {
+    if (inScope() && sequence === publicationSequence.current) {
       setClaims(claimData.claims.filter(claim => claim.status === "verified"));
       setPublications(publicationData.publications);
       setPublicationCursor(publicationData.nextCursor || null);
@@ -134,8 +137,9 @@ export function ConnectedCatalogs({ apiBase = "", sessionId, organizationId, org
   }
 
   async function loadSent() {
+    const sequence = ++sentSequence.current;
     const data = await api<{ requests: OutboundRequest[] }>(`/v1/organizations/${encodeURIComponent(organizationId)}/federation/permission-requests`);
-    if (inScope()) setSent(data.requests);
+    if (inScope() && sequence === sentSequence.current) setSent(data.requests);
   }
 
   React.useEffect(() => {
@@ -222,10 +226,15 @@ export function ConnectedCatalogs({ apiBase = "", sessionId, organizationId, org
 
   async function refreshRequest(id: string) {
     if (refreshing) return;
+    // The card is a send confirmation, not a second source of lifecycle status.
+    setOutcome(previous => previous?.local ? previous : null);
     setRefreshing(id); setSentError("");
     try {
       const row = await api<OutboundRequest>(`/v1/federation/permission-requests/${encodeURIComponent(id)}/refresh`, {});
-      if (inScope()) setSent(rows => rows.map(existing => existing.id === row.id ? row : existing));
+      if (inScope()) {
+        setSent(rows => rows.map(existing => existing.id === row.id ? row : existing));
+        sentSequence.current++;
+      }
     } catch (caught) {
       if (inScope()) setSentError(errorText(caught));
       // A refused or unverifiable answer can still change the stored status.
@@ -310,7 +319,7 @@ export function ConnectedCatalogs({ apiBase = "", sessionId, organizationId, org
       </details>
     </section>}
     <section className="connected-sent" aria-label="Sent requests"><p className="connected-eyebrow">Your organization’s requests</p><h2>Sent requests</h2>
-      <p>Requests this organization sent to connected catalogs, newest first. Each status is the source node’s signed answer. Refresh asks the source again.</p>
+      <p>Requests this organization sent to connected catalogs, newest first. Unconfirmed delivery is not a decision. Refresh asks the source for its latest signed status.</p>
       {sentError && <p role="alert" className="connected-error">{sentError}</p>}
       {!sent.length && !sentError && <p className="connected-note">This organization has not sent a request to a connected catalog.</p>}
       {!!sent.length && <div className="connected-sent-list">{sent.map(request => <article key={request.id} aria-label={`Request to ${request.sourceOrigin} for ${request.publicationId}`}>

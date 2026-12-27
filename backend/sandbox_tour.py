@@ -84,6 +84,10 @@ def register_sandbox_tour(app, *, settings, get_db, require_user, default_ai_pol
             side["policy"] = await _call(client, "GET", f"/v1/organizations/{side['orgId']}/rights/{side['workKey']}")
             claims = await _call(client, "GET", f"/v1/organizations/{side['orgId']}/authority-claims")
             side["authority"] = next(c for c in claims["claims"] if c["id"] == side["request"]["authority_claim_id"])
+            if side.get("artistClientId"):
+                artist = await _call(client, "GET", f"/v1/artist/clients/{side['artistClientId']}")
+                side["artistConsent"] = artist["consent"]
+                side["artistRequest"] = next((r for r in artist["requests"] if r["id"] == side["permissionId"]), None)
         return result
 
     async def prepare(user_id, client):
@@ -132,6 +136,18 @@ def register_sandbox_tour(app, *, settings, get_db, require_user, default_ai_pol
                 if batch["status"] != "committed":
                     await _call(client, "POST", f"{root}/catalog/imports/{batch['id']}/commit", json={"confirm_import": True, "expected_preview_digest": batch["previewDigest"]})
 
+            if role == "label":
+                # Only this authenticated guest can play the fictional artist. Never
+                # re-grant revoked access or record choices during preparation.
+                clients = (await _call(client, "GET", f"{root}/catalog/clients"))["clients"]
+                artist_id = next(c["id"] for c in clients if c["externalReference"] == "mara-vale-fictional")
+                artist_root = f"{root}/catalog/clients/{artist_id}"
+                access = (await _call(client, "GET", f"{artist_root}/artist-consent"))["access"]
+                email = context["user"]["email"]
+                if not any(a["email"] == email for a in access):
+                    await _call(client, "POST", f"{artist_root}/artist-access",
+                                json={"email": email, "consent_required": True})
+
             policies = (await _call(client, "GET", f"{root}/rights"))["policies"]
             policy = next((p for p in policies if p["workKey"] == work_key), None)
             if not policy:
@@ -179,6 +195,8 @@ def register_sandbox_tour(app, *, settings, get_db, require_user, default_ai_pol
                     json={"reviewer_user_id": user_id, "reason": "Sandbox guest plays the named reviewer in this fictional example"})
             sides.append({"role": role, "orgId": org["id"], "name": org["name"], "rightType": right,
                 "workKey": work_key, "permissionId": permission["id"], "request": request})
+            if role == "label":
+                sides[-1]["artistClientId"] = artist_id
         return {"version": VERSION, "synthetic": True, "title": TITLE, "artist": ARTIST,
             "identifiers": {"isrc": isrc, "iswc": iswc, "source": "Fictional catalog supplied for this example"},
             "requester": {"id": requester["id"], "name": requester["name"]}, "sides": sides}

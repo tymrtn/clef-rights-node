@@ -116,6 +116,7 @@ Personal data associated with a work, a client, or a permission also lives in re
 - Catalog rows, client references, and import batches
 - Permission history, publication reports, and compliance reviews
 - Identity records for members and requester contacts
+- Artist access records, signed consent versions and request answers, which link an invited person's account to a managed client; the signed statements carry the client's and label's names but no email address
 - Financial and settlement entries, including external transaction references
 - DDEX exchange payloads and recorded acknowledgements
 - Webhook events, attempts, and payloads already delivered to a receiver

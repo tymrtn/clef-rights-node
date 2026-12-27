@@ -48,6 +48,8 @@ def run(database_path, database_url=None):
         prepared=client.post('/v1/sandbox/tour',headers=headers)
         assert prepared.status_code==200, 'Synthetic catalog setup failed'
         side=prepared.json()['sides'][0]
+        answer=f"/v1/artist/clients/{side['artistClientId']}/permission-requests/{side['permissionId']}/decision"
+        assert client.post(answer,headers=headers,json={"decision":"approved"}).status_code==201
         root=f"/v1/organizations/{side['orgId']}/authority-claims/{side['authority']['id']}"
         preview=client.get(root+'/withdrawal-preview',headers=headers)
         assert preview.status_code==200

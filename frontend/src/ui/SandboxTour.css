@@ -171,6 +171,13 @@
   gap:24px;
   position:relative;
 }
+.tour-artist {
+  margin-bottom:24px;
+}
+.tour-artist .tour-card {
+  border-top:3px solid var(--blue);
+  overflow-wrap:anywhere;
+}
 .tour-card {
   padding:26px 28px;
   background:#fff;

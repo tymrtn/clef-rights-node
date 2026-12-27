@@ -19,15 +19,17 @@ Install dependencies first if needed: `python3 -m venv .venv`, `.venv/bin/python
 In a node explicitly configured with `NODE_DEPLOYMENT_MODE=public_sandbox`, `SANDBOX_GUEST_ACCESS=true` and `VITE_DEMO_MODE=false`, choose **Explore the example catalog**. Clef prepares a separate fictional label, publisher and requester for your anonymous session.
 
 1. Follow **Paper Skies** from its illustrative recording identifier to its composition reference. The pairing comes from the example catalog.
-2. Compare the label's stem policy with the publisher's composition policy, including duration, model access and retention limits.
+2. Open **Review a request** first: the recording is held, but the composition can be decided. Follow **Review artist choices**. As Mara, choose **Refuse generation**, then **Save "ask each time"**. Both settings refuse model training. Inspect the signed choices, review the scope and **Approve as Mara** for this request only. Declining instead is final for this request; use a fresh example for another outcome.
 3. Approve the recording and composition requests separately. Try the broader training, worldwide or five-minute requests to exercise the API's scope checks.
 4. Verify each signed receipt, test an altered copy and download the original JSON. Private receipt access uses the authenticated session.
 
 **Inspect catalog record**, **Open the full policy** and **Explore the full console** lead to the underlying records. **Return to walkthrough** resumes the same example. Reloading preserves completed decisions and policy changes; interrupted preparation resumes the existing records. **Start a fresh example** creates a new anonymous session, leaving the previous example's audit records intact.
 
-All names, identifiers, mandates and pairings are fictional. The guest plays all reviewers. Stems and lyrics describe permitted inputs; asset delivery and watermarking require a separately connected production service. This preparation endpoint is available only to anonymous public-sandbox guests; adopter environments return 404.
+All names, identifiers, mandates and pairings are fictional. One guest plays the artist and both reviewers; this demonstrates enforcement, not independent identity verification. No artist email is sent. Stems and lyrics describe permitted inputs; asset delivery and watermarking require a separately connected production service. This preparation endpoint is available only to anonymous public-sandbox guests; adopter environments return 404.
 
-See [self-hosting](SELF_HOSTING.md) for the public-sandbox configuration and signing requirements. Apply `alembic upgrade head` before running this version; the current head is `0021_federated_requests`, following the walkthrough, publication-consent and catalog-review migrations.
+On the hosted sandbox, **Search connected catalogs** and enter **ZZDEM2600001**. This is a separate, deliberately published reference pair, not your guest's private example. Check both source signatures and the recording and composition terms. A publisher request is pending until a reviewer on the publisher node decides it. Refresh its status on the requesting node. Never present the local walkthrough's approvals as those of a remote publisher.
+
+See [self-hosting](SELF_HOSTING.md) for the public-sandbox configuration and signing requirements. Apply `alembic upgrade head` before running this version; the current head is `0022_artist_consent`, following the walkthrough, publication-consent, catalog-review and federated-request migrations.
 
 ## Search a label and publisher on separate nodes
 

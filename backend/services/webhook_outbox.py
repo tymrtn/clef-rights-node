@@ -27,6 +27,12 @@ from services.webhooks import signed_webhook_body, webhook_signature
 SUPPORTED_WEBHOOK_EVENTS = frozenset(
     {
         "organization.member.added",
+        "artist.access.granted",
+        "artist.access.revoked",
+        "artist.consent_requirement.changed",
+        "artist.consent.recorded",
+        "artist.request.decided",
+        "permission_request.artist_consent_changed",
         "webhook.test",
         "catalog.import.committed",
         "catalog.asset.assigned",

@@ -1128,6 +1128,62 @@ class CatalogAssignmentRecord(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow, index=True, nullable=False)
 
 
+class ClientConsentSettingRecord(Base):
+    """Whether a client's recorded AI consent binds what the label can grant; the label sets it."""
+    __tablename__ = "rn_client_consent_settings"
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    org_id = Column(String, ForeignKey("rn_organizations.id"), index=True, nullable=False)
+    client_id = Column(String, ForeignKey("rn_catalog_clients.id"), nullable=False, unique=True)
+    consent_required = Column(Boolean, nullable=False)
+    updated_by_user_id = Column(String, ForeignKey("rc_users.id"), nullable=False)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+
+class ArtistAccessRecord(Base):
+    """A person the label invited to see one client's works and record that client's AI consent."""
+    __tablename__ = "rn_artist_access"
+    __table_args__ = (UniqueConstraint("client_id", "user_id", name="uq_rn_artist_access_client_user"),)
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    org_id = Column(String, ForeignKey("rn_organizations.id"), index=True, nullable=False)
+    client_id = Column(String, ForeignKey("rn_catalog_clients.id"), index=True, nullable=False)
+    user_id = Column(String, ForeignKey("rc_users.id"), index=True, nullable=False)
+    granted_by_user_id = Column(String, ForeignKey("rc_users.id"), nullable=False)
+    granted_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    revoked_by_user_id = Column(String, ForeignKey("rc_users.id"), nullable=True)
+    revoke_reason = Column(Text, nullable=True)
+
+
+class ArtistConsentRecord(Base):
+    """One signed version of a client's choice for each AI use; later versions supersede it."""
+    __tablename__ = "rn_artist_consents"
+    __table_args__ = (UniqueConstraint("client_id", "version", name="uq_rn_artist_consent_client_version"),)
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    org_id = Column(String, ForeignKey("rn_organizations.id"), index=True, nullable=False)
+    client_id = Column(String, ForeignKey("rn_catalog_clients.id"), index=True, nullable=False)
+    version = Column(Integer, nullable=False)
+    choices = Column(JSON, nullable=False)
+    note = Column(Text, nullable=True)
+    recorded_by_user_id = Column(String, ForeignKey("rc_users.id"), nullable=False)
+    statement = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+
+class ArtistRequestDecisionRecord(Base):
+    """An artist's signed answer to one request for a use they asked to be consulted on."""
+    __tablename__ = "rn_artist_request_decisions"
+    __table_args__ = (UniqueConstraint("permission_request_id", "client_id", name="uq_rn_artist_request_decision"),)
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    org_id = Column(String, ForeignKey("rn_organizations.id"), index=True, nullable=False)
+    client_id = Column(String, ForeignKey("rn_catalog_clients.id"), nullable=False)
+    permission_request_id = Column(String, ForeignKey("rn_permission_requests.id"), index=True, nullable=False)
+    decision = Column(String, nullable=False)
+    note = Column(Text, nullable=True)
+    decided_by_user_id = Column(String, ForeignKey("rc_users.id"), nullable=False)
+    statement = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+
 def _prevent_financial_record_update(*_args) -> None:
     raise RuntimeError("Rights Node settlement ledger records are append-only")
 
@@ -1153,6 +1209,15 @@ def _prevent_catalog_record_mutation(*_args) -> None:
 for _immutable_catalog_model in (CatalogAssetRecord, CatalogAssignmentRecord):
     event.listen(_immutable_catalog_model, "before_update", _prevent_catalog_record_mutation)
     event.listen(_immutable_catalog_model, "before_delete", _prevent_catalog_record_mutation)
+
+
+def _prevent_artist_record_mutation(*_args) -> None:
+    raise RuntimeError("Rights Node artist consent versions and request answers are append-only")
+
+
+for _immutable_artist_model in (ArtistConsentRecord, ArtistRequestDecisionRecord):
+    event.listen(_immutable_artist_model, "before_update", _prevent_artist_record_mutation)
+    event.listen(_immutable_artist_model, "before_delete", _prevent_artist_record_mutation)
 
 
 def _prevent_webhook_evidence_mutation(*_args) -> None:

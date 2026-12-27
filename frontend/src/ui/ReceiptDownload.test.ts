@@ -7,7 +7,8 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(
 it("downloads the authorized signed receipt unchanged without placing a credential in a URL", async () => {
   vi.useFakeTimers();
   const receipt = { payload: { terms: "synthetic private terms" }, proof: { signature: "synthetic-signature" } };
-  const fetcher = vi.fn(async () => new Response(JSON.stringify(receipt), { status: 200 }));
+  const raw = JSON.stringify(receipt).replace('"terms":', '"large":9007199254740993,"duration":30.0,"terms":');
+  const fetcher = vi.fn(async () => new Response(raw, { status: 200 }));
   vi.stubGlobal("fetch", fetcher);
   let saved: Blob | undefined;
   vi.spyOn(URL, "createObjectURL").mockImplementation(blob => { saved = blob as Blob; return "blob:synthetic-download"; });
@@ -19,7 +20,7 @@ it("downloads the authorized signed receipt unchanged without placing a credenti
   expect(url).toBe(`${API_BASE}/v1/receipts/receipt%2F1`);
   expect(new Headers(init.headers).get("X-Session-Id")).toBe("synthetic-secret");
   expect(link.href).toBe("blob:synthetic-download");
-  expect(JSON.parse(await saved!.text())).toEqual(receipt);
+  expect(await saved!.text()).toBe(raw);
   expect(link.download).toBe("clef-receipt-receipt_1.json");
   expect(link.click).toHaveBeenCalledOnce();
   vi.advanceTimersByTime(1000);

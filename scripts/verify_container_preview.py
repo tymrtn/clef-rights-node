@@ -161,6 +161,11 @@ def verify(api_image, web_image):
                 "obligations": {"attribution": {"required": True, "credit_text": "Paper Skies — Mara Vale (fictional)",
                     "placements": ["description", "metadata"]}, "publication_reporting_required": True,
                     "publication_evidence_due_days": 30, "usage_reporting_frequency": "once"}}
+            label = tour["sides"][0]
+            require(request(port, "POST", f"/api/v1/permission-requests/{label['permissionId']}/decide", approval, session)[0] == 409)
+            answer = f"/api/v1/artist/clients/{label['artistClientId']}/permission-requests/{label['permissionId']}/decision"
+            require(request(port, "POST", answer, {"decision": "approved"}, session)[0] == 201)
+            steps.append("recording-held-until-artist-answer")
             for side in tour["sides"]:
                 status, decided, _ = request(port, "POST", f"/api/v1/permission-requests/{side['permissionId']}/decide", approval, session)
                 require(status == 200)

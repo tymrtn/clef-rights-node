@@ -281,6 +281,7 @@ ddex_adapter = DDEXAdapter(
 
 
 # --- Helpers ---
+from services import artist_consent
 from services.policy_vocabulary import (CORE_USAGE_KEYS, AI_USAGE_KEYS, USAGE_KEYS, AI_INPUT_KEYS,
     AI_MODEL_SCOPE_KEYS, AI_LIMIT_KEYS, AI_SAFEGUARD_KEYS, RESTRICTION_KEYS, default_ai_policy)
 
@@ -706,13 +707,18 @@ magic = MagicLinkService(
 )
 
 
+def _invited_sign_in(db: Session, email: str) -> bool:
+    """Operator-only nodes still admit the operators and the artists a label invited."""
+    return email.lower() in settings.NODE_OPERATOR_EMAILS or artist_consent.has_active_access(db, email.lower())
+
+
 @app.post("/auth/invite")
 @limiter.limit("5/minute")
-def send_invite(request: Request, req: InviteRequest):
+def send_invite(request: Request, req: InviteRequest, db: Session = Depends(get_db)):
     if not notification_provider.enabled and not settings.ALLOW_DEV_MAGIC_LINKS:
         raise HTTPException(status_code=503, detail="Email delivery is not configured")
     normalized_email = req.email.strip().lower()
-    if settings.AUTH_SIGNUP_MODE == "operator_only" and normalized_email not in settings.NODE_OPERATOR_EMAILS:
+    if settings.AUTH_SIGNUP_MODE == "operator_only" and not _invited_sign_in(db, normalized_email):
         # Keep the response indistinguishable from an accepted request so the
         # operator allowlist cannot be enumerated from the public login form.
         return JSONResponse(status_code=202, content={"ok": True, "sent": True})
@@ -735,7 +741,7 @@ def validate(request: Request, token: str, db: Session = Depends(get_db)):
     valid, email_or_err = magic.validate_token(token)
     if not valid:
         raise HTTPException(status_code=401, detail=email_or_err)
-    if settings.AUTH_SIGNUP_MODE == "operator_only" and email_or_err.lower() not in settings.NODE_OPERATOR_EMAILS:
+    if settings.AUTH_SIGNUP_MODE == "operator_only" and not _invited_sign_in(db, email_or_err):
         raise HTTPException(status_code=401, detail="Sign-in is not available for this address")
     token_hash = _sha256(token)
     if (
@@ -4221,6 +4227,9 @@ def _checked_permission_policy(
     intended_usage: str,
     territory: str,
     context: Dict[str, Any],
+    db: Session,
+    permission_id: Optional[str],
+    granting: bool,
 ) -> tuple[str, List[str]]:
     if claim.status != "verified":
         raise HTTPException(status_code=409, detail="A verified authority claim is required")
@@ -4237,6 +4246,23 @@ def _checked_permission_policy(
     if state == "allowed" and _policy_requires_exact_attribution(contract, intended_usage=intended_usage):
         state = "requires_approval"
         reasons.append("obligation:attribution:exact_terms_required")
+    gate = artist_consent.consent_gate(db, org_id=claim.org_id, work_key=claim.work_key, usage=intended_usage,
+                                       permission_id=permission_id)
+    if gate:
+        answer = {"choice": gate.choice, "decision": gate.decision}
+        if gate.choice == "refuse":
+            raise HTTPException(status_code=409, detail={"message": "The artist has declined this use", "artistConsent": answer})
+        if gate.decision == "declined":
+            raise HTTPException(status_code=409, detail={"message": "The artist declined this request", "artistConsent": answer})
+        if gate.choice == "ask" and gate.decision != "approved":
+            if granting:
+                raise HTTPException(status_code=409, detail={
+                    "message": "This use needs the artist's approval before it can be granted", "artistConsent": answer})
+            if state == "allowed":
+                state = "requires_approval"
+            reasons.append("artist_consent:ask")
+        else:
+            reasons.append("artist_consent:approved" if gate.choice == "ask" else "artist_consent:allowed")
     return state, reasons
 
 
@@ -4487,6 +4513,7 @@ def _issue_permission_receipt_locked(
     state, reasons = _checked_permission_policy(
         claim, contract, intended_usage=permission.intended_usage,
         territory=permission.territory, context=permission.context,
+        db=db, permission_id=permission.id, granting=True,
     )
     if "restrictions:scope_missing" in reasons:
         raise HTTPException(status_code=409, detail="Declare applicable content categories before approval")
@@ -6703,6 +6730,15 @@ def put_rights_policy(
         if (org.profile or {}).get("organizationType") == "requester":
             raise HTTPException(status_code=403, detail="Requester organizations cannot publish rights policies")
         contract = _validate_rights_policy(req.contract)
+        artist = artist_consent.work_client(db, org_id=org_id, work_key=work_key)
+        if artist and artist_consent.consent_required(db, artist.id):
+            uses = artist_consent.conflicting_uses(
+                (contract.get("matrix") or {}).get("usage") or {},
+                artist_consent.effective_choices(artist_consent.current_consent(db, artist.id)),
+            )
+            if uses:
+                raise HTTPException(status_code=409, detail={
+                    "message": "This policy allows AI uses the artist has not agreed to", "artistConsent": {"uses": uses}})
         record = save_contract(
             db,
             key=work_key,
@@ -7413,6 +7449,7 @@ def _submit_permission_request(
         intended_usage=intended_usage,
         territory=territory,
         context=context,
+        db=db, permission_id=None, granting=False,
     )
     request_context = deepcopy(context)
     request_context["policyEvaluation"] = {"state": policy_state, "reasons": policy_reasons}
@@ -7545,6 +7582,7 @@ def decide_permission_request(
             _checked_permission_policy(
                 claim, contract, intended_usage=permission.intended_usage,
                 territory=permission.territory, context=permission.context,
+                db=db, permission_id=permission.id, granting=True,
             )
         if decision == "rejected" and req.obligations is not None:
             raise HTTPException(status_code=422, detail="License obligations apply only to an approval")
@@ -10257,6 +10295,12 @@ from authority_withdrawal import register_authority_withdrawal
 register_authority_withdrawal(
     app, get_db=get_db, require_user=_require_session_user, require_membership=_require_membership,
     audit=_record_v1_audit, write_lock=_authority_write_lock,
+)
+from artist_routes import register_artist_routes
+register_artist_routes(
+    app, get_db=get_db, require_user=_require_session_user, require_membership=_require_membership,
+    audit=_record_v1_audit, write_lock=_authority_write_lock, signer=receipt_signer, settings=settings,
+    magic=magic, notifier=lambda: notification_provider,
 )
 catalog_publications = register_federation_routes(
     app, settings=settings, signer=receipt_signer, get_db=get_db, require_user=_require_session_user,
