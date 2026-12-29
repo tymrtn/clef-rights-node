@@ -1,5 +1,7 @@
 # Partner business case and operating workflow
 
+> **Historical draft: superseded.** The per-client fees, partner permissions and workflows below describe the September 2026 plan, not current terms or an active program. See [current licensing and proposed services](README.md).
+
 **INTERNAL DRAFT — September 6, 2026.** Design for the approved client-owned installation/support partner direction. Prices are proposed commercial terms; all volume, effort, conversion, retention, and cost figures below are explicit planning assumptions, not measured results or market benchmarks. This document defines future operations; it does not implement automation, create a tracker, authorize outreach, or change the current AGPL release.
 
 Use the [licensing overview](README.md) for current versus future terms and the [partner term sheet](CLEF_PARTNER_TERM_SHEET_DRAFT.md) for scope. The first release is **interest-only**: no payments, paid enrollment, partner entitlements, or promises of production readiness. Legal identity, licensing authority, final agreements, and designated covered releases remain gates before commercial operation.

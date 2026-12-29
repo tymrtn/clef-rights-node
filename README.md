@@ -1,14 +1,22 @@
 # Clef Rights Node
 
-> **Design-partner preview, v0.2.0.** Labels and publishers can run their own nodes, publish terms for AI use, and exchange signed permission requests with configured peer nodes. Founding design partners shape the protocol before 1.0. This build is not evidence of legal authority, partner acceptance, payment, or production readiness. Start with the [15-minute synthetic walkthrough](docs/QUICKSTART.md), then read the [claims and limits](docs/CLAIMS_AND_LIMITS.md).
+> **Design-partner preview. Latest release: v0.2.1.** Labels and publishers can run their own nodes, publish terms for AI use, and exchange signed permission requests with configured peer nodes. Founding design partners shape the protocol before 1.0. This build is not evidence of legal authority, partner acceptance, payment, or production readiness. Start with the [15-minute synthetic walkthrough](docs/QUICKSTART.md), then read the [claims and limits](docs/CLAIMS_AND_LIMITS.md).
 
 Clef Rights Node gives labels, publishers, PROs, CMOs, collectives, and other rights administrators a self-hosted permissions desk for represented creators. It records who claimed authority over a musical work or recording, what use a requester proposed, who approved it, and exactly what the resulting receipt proves; independent artists and requester organizations can also run their own nodes.
 
 The node does not turn a catalog lookup into ownership, infer missing rights, or file a claim merely because an API key is present. Authority requires evidence and a separate operator review. Every approval produces an Ed25519-signed receipt with the policy version, declared scope, decision, and transparency-chain entry.
 
-Clef Rights Node is licensed under `AGPL-3.0-only`. Every staging or production deployment must declare `SOURCE_CODE_URL` for the corresponding source of its exact `SOURCE_CODE_REVISION`; the public node-information endpoint and every console surface disclose both. The operator remains responsible for making that URL complete and accurate, and the launch checklist requires an independent match against the deployed build.
+## Source, integration and proposed services
 
-**Future-release licensing:** the [proposed Clef Own-Node License and partner plan](docs/licensing/README.md) permit commercial administration of an organization's own and represented catalogs, with self-installation, Clef-assisted setup, or client-owned installation and support from a separately licensed partner. Hosted/OEM rights require a distinct agreement. The drafts await legal licensor identification, licensing authority review, and designation of covered releases; the current checkout and released alpha retain their AGPL terms. The first release's partner outreach is interest-only, with no paid enrollment or partner entitlement issued.
+**Free source.** Anyone can build the node, self-host it and integrate directly with its API under [AGPL-3.0-only](LICENSE). Clef charges no per-organization software license fee and requires no payment for self-hosting or direct integration.
+
+**Copyright and AI use.** Please do not use this source code for model training or as AI reference material, including retrieval and prompt context. The [copyright and AI-use notice](NOTICE.md) is a request, not a change to the AGPL.
+
+**One interface across labels.** Each label controls its catalog, decides what to publish and sets its own use policy. Requesters use the same API across participating nodes instead of building a connector for each label. Each source node evaluates requests against its own reviewed authority and policy.
+
+**Proposed services.** Clef would charge only for optional implementation work and managed federated API access. Those fees would fund updates and maintenance. Neither service is a paid offering in this release. See [current licensing and proposed services](docs/licensing/README.md).
+
+Every staging or production deployment must declare `SOURCE_CODE_URL` for the corresponding source of its exact `SOURCE_CODE_REVISION`; the public node-information endpoint and every console surface disclose both. The operator remains responsible for making that URL complete and accurate, and the launch checklist requires an independent match against the deployed build.
 
 ## Try the prepared demonstrations
 
@@ -429,7 +437,9 @@ Working now:
 - AES-GCM-encrypted webhook endpoints, atomic delivery outbox, restart-safe worker, bounded retries, dead letters, append-only attempts, and browser administration;
 - immutable settlement terms, reserves, royalty calculations, evidence-backed payments and beneficiary payouts, reversals, deterministic split allocation, and current-ledger reconciliation;
 - hardened, organization-attributed lookup through The MLC with observed-only results and schema-validated DDEX MWL browser/machine export with append-only acknowledgement evidence;
-- opt-in connected catalogs among configured, key-pinned peers: consented publication, signed search, account-free public terms, and permission requests that the source node decides and receipts (a working candidate with a two-node local proof).
+- opt-in connected catalogs: administrators approve what to publish. Anyone can read published terms without an account. Authenticated search returns signed results from up to eight configured peers per node. Signed cross-node requests require both operators to pin each other's keys. The source returns a signed status, with receipts for grants and lifecycle changes.
+
+Federation is off by default. The [hosted proof](docs/foundation/CATALOG_FEDERATION.md#hosted-proof) used fictional catalogs on two Clef-operated reference nodes. It demonstrates the protocol, not an open network or a managed production service.
 
 Still required before a public production launch:
 

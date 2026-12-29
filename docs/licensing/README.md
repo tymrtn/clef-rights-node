@@ -2,60 +2,38 @@
 
 ## Current release
 
-`v0.1.0-alpha.1` and the current checkout use [AGPL-3.0-only](../../LICENSE). The [proposed Clef Own-Node License](CLEF_OWN_NODE_LICENSE_DRAFT.md) is a draft for a future release. Its restrictions are not currently operative. The partner plan does not require current AGPL users or service providers to buy a commercial license to exercise their existing AGPL rights, subject to that license's obligations.
+The source is free. Anyone can build, self-host and integrate Clef Rights Node directly under the license for their version. [AGPL-3.0-only](../../LICENSE) applies to `main` and the latest release, `v0.2.1`, as it did to `v0.2.0` and `v0.1.0-alpha.1`. Clef is reconsidering the license for future releases. No replacement has been chosen.
 
-## Proposed partner plan — DRAFT
+Clef requires no per-organization software license purchase, partner enrollment or service fee to self-host or integrate directly. Operators cover their own infrastructure and follow the [source disclosure requirements](../SELF_HOSTING.md#required-production-configuration). `GET /v1/node/info` identifies the software license, source URL and revision.
 
-The approved business direction is documented here for implementation and legal review; approval of the plan does not adopt a license or open paid enrollment.
+## What the released API does
 
-The proposed company standard path is fully autonomous. Deterministic checks qualify installation/support partners after verified business identity and contact, acceptance of the standard scope, and objective deployment/capability checks. An automated summary distinguishes verified/measured evidence from self-declared client evidence and grants no certification or entitlement. Standard agreements, orders, billing, and renewals follow approved rules without per-case Clef human approval; humans handle exceptions. Program-level legal authority and release-adoption gates remain required. The workflow below distinguishes existing interest-pack mail delivery from the future qualification and commercial lifecycle.
+A label controls its catalog, which fields it publishes and the rules for using its recordings. Requesters use one common interface across participating labels, rather than a custom connector per label. Each source node checks its own authority records and policy. Reading published terms gives no permission to use the music.
 
-- [Own-Node License DRAFT](CLEF_OWN_NODE_LICENSE_DRAFT.md): the future client's zero-fee software grant and the boundary for services supplied by others.
-- [Partner term sheet DRAFT](CLEF_PARTNER_TERM_SHEET_DRAFT.md): separate installation/support permissions, commercial terms, and client continuity.
-- [Internal business case and operating workflow DRAFT](PARTNER_BUSINESS_CASE_AND_WORKFLOW_DRAFT.md): assumptions, cost/acquisition/retention arithmetic, lifecycle rules, and exception handling. This is a design, not an operating partner service.
+- **Read:** Anyone can read a published entry's terms without an account.
+- **Search:** Federation is off by default. Once enabled, a signed-in user or an integration with `directory:read` can search the local node and up to eight configured peers. The searching node pins each peer's key.
+- **Request:** An authorized user or an integration with `permissions:request` submits a request through its own node. For cross-node requests, the source must also pin the requesting node's key. The source returns a signed status. Grants and lifecycle changes carry receipts; a rejection is a status, not a grant receipt.
 
-The proposed partner fee is **US$1,200 per client organization per year**, payable by the partner to Clef. **Each partner's first client costs US$600 for that client's first year only**; that client's renewal and every additional client's first year cost US$1,200. There is no activation fee, activation key, runtime phone-home requirement, or remote license shutdown. Partners set and retain their installation, migration, customization, training, and support revenue; Clef takes no percentage of those services or of music royalties or licensing receipts. The partner owns client support, with bounded product-defect escalation to Clef as described in the drafts.
+The [federation proof](../foundation/CATALOG_FEDERATION.md#hosted-proof) used fictional catalogs on two Clef-operated reference nodes. The release has no automatic peer discovery, global index, cross-node negotiation or payment.
 
-**First release: partner interest only.** Prepare or collect expressions of interest through an approved channel; do not take payment, sign paid enrollments, issue partner entitlements, promise production readiness, or describe interested providers as authorized partners. Any external outreach still requires approval for its recipient, channel, and payload. Paid operation requires the legal and release gates below, a final signed partner agreement, and a client order. Existing AGPL use continues under the current terms.
+## Proposed services
 
-The proposed commercial-use boundary is:
+Clef proposes to earn revenue only from two optional services:
 
-> Organizations may run Clef for their own music-rights administration, including the catalogs of artists and rightsholders they actually represent. Their employees may self-install; Clef or a separately licensed partner may install and support a node in the client's own infrastructure. Third-party services require separate authorization. Hosted platforms, OEM embedding, software resale, and white-label distribution require distinct commercial terms.
+- **Implementation:** helping an organization set up its node and connect its systems.
+- **Managed federated API access:** operating connections to participating nodes on a requester's behalf.
 
-## Examples under the proposed terms
+Service fees would fund software updates and maintenance. Neither service is a paid offering in this release. Using the common API directly does not depend on either service.
 
-| Activity | Proposed treatment |
-| --- | --- |
-| Label runs its node and licenses its artists' catalog for AI use | Permitted; genuine music-rights administration and its revenue are allowed. |
-| Publisher gives represented writers access to approvals and records | Permitted within the publisher's rights-administration service. |
-| A collecting society administers represented members' rights through its own node | Permitted, subject to its actual authority over those rights. |
-| An employee uses a coding assistant to install on the organization's Railway account | Permitted self-installation using general-purpose tools. |
-| Clef installs on the adopter's infrastructure and hands over administration | Reserved Clef service, under a separate services agreement. |
-| Separately licensed partner installs, upgrades, or supports a registered client's node in the client's own cloud account | Permitted within the signed partner agreement; the client retains control and its own-node entitlement. |
-| Consultancy installs Clef on a customer's account without a separate partner grant | Reserved; the future own-node license alone does not authorize this, even if bundled or free. |
-| Agency renames a fork and sells it, embeds it in another product, or hosts customer nodes in its own accounts | Requires distinct hosted/OEM or resale authorization; the installation/support partner plan does not include it. |
-| Parent company's IT team deploys a node for a separate subsidiary | Requires a separate service grant covering that subsidiary; each legal entity is counted separately. The subsidiary may also self-install through its employees or use Clef/an Authorized Partner. |
-| Partner leaves or its annual entitlement lapses | The compliant client keeps running its covered release and may self-support or select Clef/another Authorized Partner; no runtime deactivation. |
-| Company claims a nominal mandate only to sell customers their own nodes | Prohibited; a software contract is insufficient. |
-| Independent application exchanges recordings, work references, policies, or receipts with a node | Permitted interoperability; data and music permissions remain applicable. |
-| Recipient exercises valid rights in an earlier AGPL or Apache copy | Governed by that earlier license, including its commercial permissions. |
+## Historical drafts: superseded partner plan
 
-## Adoption requirements
+The September 2026 plan proposed separate installation and support permissions and an annual fee per client organization. That plan is superseded. Its prices, enrollment process, proposed restrictions and adoption steps are historical, not current requirements or a decision about a future license.
 
-Identify the legal licensor and confirm it has authority over all material being offered under the new terms. Git author names alone do not establish ownership or permission to relicense contributions. Check the full distribution and contribution history, including earlier permissive releases, and obtain any needed permissions or exclude the affected material.
+- [Clef Own-Node License draft](CLEF_OWN_NODE_LICENSE_DRAFT.md) (not adopted)
+- [Partner term sheet draft](CLEF_PARTNER_TERM_SHEET_DRAFT.md) (superseded commercial terms)
+- [Partner business case and workflow draft](PARTNER_BUSINESS_CASE_AND_WORKFLOW_DRAFT.md) (superseded assumptions and operating model)
+- [Original overview, examples and adoption checklist](https://github.com/tymrtn/clef-rights-node/blob/ab84a39e43332d6af3fcc9239df246e4c051cc66/docs/licensing/README.md) (archived for context)
 
-Review the draft's patent scope, termination provisions, and enforceability for the actual licensor and intended markets before designating a release. The draft presently grants copyright permissions; it does not settle the licensing of separately held patents.
-
-Before paid partner enrollment, identify the legal contracting entity and authorized signatories; approve final client and partner terms, tax/invoicing treatment, data responsibilities, support boundaries, and continuity provisions; and record the releases and immutable revisions each agreement covers. Confirm ownership or sufficient licensing authority for both the own-node and separate commercial grants, including contributions and third-party distribution obligations. Interest, an invoice, a payment, or a Git author name cannot substitute for these gates. Keep hosted/OEM licensing in a separate review and agreement.
+## Third-party components
 
 Preserve third-party notices. A preliminary local metadata inspection on September 5, 2026 found MIT, ISC, Apache-2.0, CC-BY-4.0, BlueOak-1.0.0, MPL-2.0, BSD-3-Clause, and 0BSD declarations in the frontend lockfile, and LGPL-with-exceptions metadata for installed `psycopg2-binary`. This is a starting inventory, not a complete source, container, binary, or transitive-dependency audit; component obligations remain independently applicable.
-
-For the designated release, adopt the completed text as the root `LICENSE`, retain earlier-license notices, and update the README, package metadata, `/v1/node/info`, console disclosures, release/pilot verification expectations, and marketing copy together. Preserve source-revision inspection and the corresponding-source obligations of any AGPL material that remains. The license URL and any installer acceptance must identify the actual release's terms.
-
-Describe a release under the proposed restrictions as **source-available**, with permitted commercial own-node use. Keep the earlier alpha's AGPL label attached to that version. Record contribution terms for future submissions explicitly; the existing contributing guide provides no separate relicensing permission.
-
-## Why a separate license is required
-
-The AGPL's sections 2, 7, and 10 preserve qualifying existing grants and prevent adding the proposed restrictions to those grants. The copyright holder can offer authorized material under different terms, while existing recipients retain their earlier permissions. See the [GNU license FAQ](https://www.gnu.org/licenses/gpl-faq.html.en#ReleaseUnderGPLAndNF) and the repository's [AGPL text](../../LICENSE).
-
-The proposed restrictions also fall outside the Open Source Definition's redistribution and commercial-use freedoms. See the [Open Source Initiative's definition](https://opensource.org/osd). Publishing source code under these terms should therefore be described as source-available.
