@@ -10,6 +10,8 @@ The node does not turn a catalog lookup into ownership, infer missing rights, or
 
 **Free source.** Anyone can build the node, self-host it and integrate directly with its API under [AGPL-3.0-only](LICENSE). Clef charges no per-organization software license fee and requires no payment for self-hosting or direct integration.
 
+**Copyright and AI use.** Please do not use this source code for model training or as AI reference material, including retrieval and prompt context. The [copyright and AI-use notice](NOTICE.md) is a request, not a change to the AGPL.
+
 **One interface across labels.** Each label controls its catalog, decides what to publish and sets its own use policy. Requesters use the same API across participating nodes instead of building a connector for each label. Each source node evaluates requests against its own reviewed authority and policy.
 
 **Proposed services.** Clef would charge only for optional implementation work and managed federated API access. Those fees would fund updates and maintenance. Neither service is a paid offering in this release. See [current licensing and proposed services](docs/licensing/README.md).
