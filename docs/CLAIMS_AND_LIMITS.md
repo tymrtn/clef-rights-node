@@ -2,6 +2,20 @@
 
 This file is the canonical public-claim boundary for the current release. A capability belongs in marketing copy only when a current test, verifier, or source reference supports it.
 
+## Software and services claim ledger
+
+- **Central claim:** Anyone can build, self-host and integrate Clef directly under [AGPL-3.0-only](../LICENSE) without paying Clef. A label controls its catalog and use policy through the same API as other labels.
+- **Evidence:** `GET /v1/node/info` reports the license and source revision. The [self-hosting guide](SELF_HOSTING.md) and [two-node workflow](foundation/CATALOG_FEDERATION.md) use operator infrastructure, credentials and keys.
+- **Scope:** This describes `v0.2.1` and `main`. Software access does not confer music rights or admission to a peer's network. The [service proposal](licensing/README.md) describes intent, not availability.
+- **Falsifier:** A self-hosted build, direct API integration or exchange between configured peers requires a Clef purchase or a separate Clef software license for each organization.
+- **Why it matters:** A label can run its own node and decide requests even if it never buys a service from Clef.
+
+| Superseded partner plan | Current proposal |
+| --- | --- |
+| The partner would pay Clef an annual fee per client organization. | Clef would charge only for optional implementation work and managed federated API access. Those fees would fund updates and maintenance. |
+
+This changes the proposed revenue model, not the software license or the scope of the federation proof.
+
 ## Implemented
 
 - Self-hosted organization, role, catalog, policy, authority, permission, receipt, audit, webhook, and external-settlement records.
@@ -9,9 +23,9 @@ This file is the canonical public-claim boundary for the current release. A capa
 - AI policy dimensions for training, fine-tuning, licensed grounding, embeddings, stems, transformations, lyrics, synthetic voice, duration, retention, model environment, attribution, watermarking, similarity review, and deletion attestations.
 - Evidence review before authority becomes requester-discoverable.
 - Explicit administrator consent before catalog fields enter public federation search; pinned signatures and live searches across up to eight configured peers, with withdrawal, stale-policy suppression and partial-failure reporting.
-- Signed permission requests between configured nodes: the requester's node signs the request, the source node decides it under its own policy and reviewers, and its answer carries receipts that the requester's node verifies against the source's pinned key. Replays return the original record; unpinned or forged signatures are refused.
+- Signed permission requests between configured nodes: the requester's node signs the request. The source node applies its own policy and reviewer decisions and returns a signed status. The requesting node verifies any grant or lifecycle receipts against the source's pinned key. Replays return the original record; unpinned or forged signatures are refused.
 - Account-free reading of published terms (`/v1/public/catalog/publications/{id}`) and a signed node descriptor (`/.well-known/clef-node`).
-- These federation capabilities are a working candidate with a two-node local proof and a hosted proof between two Clef-operated reference nodes; see the [federation claim ledger and boundaries](foundation/CATALOG_FEDERATION.md).
+- The [local and hosted federation proofs](foundation/CATALOG_FEDERATION.md#hosted-proof) use fictional catalogs. Clef operated both hosted reference nodes; the proof did not involve an independent label or publisher.
 - Named human routing, exact signed obligations, publication reports, compliance reviews, lifecycle receipts, and independent signature checks. Receipt verification reports `valid` only for this node's key or a configured peer's pinned key.
 - Authorized lookups from The MLC for musical-work metadata, reported publishing claims in a U.S. administrative context, and DSP-supplied recording references. Results remain observed evidence; master ownership, controlled shares and territorial mandates come from the relevant rightsholders.
 - Schema-validated DDEX MWL generation and recorded acknowledgements when an operator supplies licensed schemas, identifiers, capabilities, and a counterparty agreement.
@@ -24,10 +38,10 @@ This file is the canonical public-claim boundary for the current release. A capa
 - Money movement, escrow, KYC, sanctions screening, tax withholding, collections, or guaranteed royalties.
 - Model training, generation, source detection, acoustic watermark insertion, platform takedowns, or enforcement outside a signed obligation.
 - Certification, endorsement, conformance, or approval by The MLC, DDEX, a PRO/CMO, label, publisher, platform, or coalition.
-- Open federation: nodes exchange requests only with peers their operators configured and pinned. There is no peer discovery, worldwide index, cross-node negotiation or payment.
+- Open federation: federation is off by default. Search across nodes requires a session or scoped credential and uses the searching node's configured peers. A cross-node permission request also requires the source to pin the requester node's key. There is no automatic peer discovery, worldwide index, cross-node negotiation or payment.
 - Machine enforcement of published terms. Terms are published for anyone to read; nothing makes a crawler or model operator read or follow them.
 - A signed receipt for a local rejection. Grants and lifecycle changes are receipted; a rejection is recorded in the audit log, and a cross-node requester receives it as a signed status statement.
-- A Clef-hosted production service or production support commitment.
+- Paid implementation, managed federated API access, a Clef-hosted production service or a production support commitment.
 
 ## Required language
 

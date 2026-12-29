@@ -4,6 +4,7 @@ This project follows semantic versioning after its first tagged alpha. Until `1.
 
 ## Unreleased
 
+- Clarified the [software license and proposed services](docs/licensing/README.md). The earlier own-node and per-client partner plan is superseded. The software license remains `AGPL-3.0-only`.
 - The two-node proofs expect a receipt signed by the peer that answered the search, under the requester node's own name for it. They had assumed the local preview's peer name, so the hosted proof failed against nodes whose operators chose other names.
 - Connected-catalog search no longer tells visitors who cannot publish, such as public sandbox guests, to use publication controls, and the fictional-catalog note says "independent nodes" since the reference nodes are hosted.
 

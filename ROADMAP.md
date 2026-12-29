@@ -7,12 +7,12 @@ Roadmap items describe intent, not shipped capability or a delivery promise.
 - Reproducible source, synthetic workflow evidence, Docker deployment, provisional adopter-owned Railway instructions, and public review routes.
 - Every material claim, boundary, threat, and unresolved production dependency documented.
 
-## Current: v0.2.0 design-partner preview
+## Current: v0.2.1 design-partner preview
 
-Shipped in this release:
+- **v0.2.0:** Connected catalogs among configured, key-pinned nodes: consented publication, signed search, account-free public terms, and signed cross-node permission requests decided by the source node.
+- **v0.2.1:** Operator-only publication on the public sandbox and tools to prepare and test fictional reference catalogs.
 
-- Connected catalogs among configured, key-pinned nodes: consented publication, signed search, account-free public terms, and signed cross-node permission requests decided by the source node.
-- v0.2.1: two Clef-operated reference nodes, `label.nodes.clef.pro` (the public sandbox) and `publisher.nodes.clef.pro`, between which `scripts/verify_hosted_federation.py` passed on 2026-11-02.
+The [hosted proof](docs/foundation/CATALOG_FEDERATION.md#hosted-proof) passed on 2026-11-02 between two Clef-operated reference nodes, `label.nodes.clef.pro` (the public sandbox) and `publisher.nodes.clef.pro`. Connecting an independently operated partner remains a separate step.
 
 Open before founding partners connect:
 
@@ -24,6 +24,10 @@ Continuing through the preview:
 - Improve onboarding from observed installation failures.
 - Add portable deployment readiness, organization milestones, and email providers.
 - Validate the adopter-owned Railway topology using only adopter-held credentials.
+
+## Proposed services
+
+Clef would charge only for optional implementation work and managed federated API access to fund updates and maintenance. Neither is a release dependency or an available paid service. Anyone can [build, self-host and integrate directly](docs/licensing/README.md) under the applicable license without paying Clef.
 
 ## Controlled case release
 
